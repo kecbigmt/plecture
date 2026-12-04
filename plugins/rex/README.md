@@ -12,12 +12,16 @@ for its pane node.
 
 - `config/tasks/pane.toml` — creates/tears down the Rex session an agent
   CLI runs in. Setup finds a session labeled with the plect session's name
-  or creates one, and outputs its `session_id`; every other action targets
-  that id, never the label, because Rex labels are not unique. A labeled
-  session whose terminal has exited is replaced, and two sessions sharing
-  the label are refused rather than guessed between.
-  - `[health].alive` is true while the terminal's program still runs. A Rex
-    session outlives its shell, so the session existing is not enough.
+  or creates one, and outputs its `session_id` and the agent terminal's
+  `block_id`; every other action targets both, never the label (Rex labels
+  are not unique) and never the session alone (Rex would pick whichever
+  block a person focused last). The agent's block is labeled `plect-pane`
+  so a later setup finds it among blocks a person added. A session whose
+  `plect-pane` block is gone or has exited is replaced, and two sessions
+  sharing the label are refused rather than guessed between.
+  - `[health].alive` is true while the agent block's program still runs. A
+    Rex session outlives that block while any other block remains, so the
+    session existing is not enough.
   - `[health].activity` fingerprints the visible screen, and
     `[terminal].capture` returns it. Rex's own capture includes scrollback,
     so both keep only the terminal's last screenful of lines.
@@ -25,7 +29,12 @@ for its pane node.
     `[terminal].send_keys` takes the tmux-style key tokens consumer plugins
     send (`Enter`, `C-c`, `BSpace`, ...) and rewrites them to Rex's key
     syntax.
-  - `[terminal].pid` returns the terminal's root process pid.
+  - `[terminal].pid` returns the terminal's root process pid. On Linux that
+    is the shell; on macOS Rex starts the shell under `login(1)`, one
+    process further up, which consumers that look for the shell's direct
+    children do not expect.
+  - `cleanup` ends the whole session, including any tab or split a person
+    opened in it.
 
 No executables: every action is inline shell in `pane.toml`, so this plugin
 ships config only. It needs `rex` and `jq` on `PATH`.
