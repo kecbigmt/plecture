@@ -138,6 +138,8 @@ type effectHarness struct {
 	// process's *exec.Cmd, kept so a scenario can wait for its real exit
 	// rather than polling signal 0 (which a zombie still answers).
 	liveProcess int
+	// operands is the current scenario's Operands.
+	operands []string
 	// aliveProcess is the current scenario's ProcessIdentity.
 	aliveProcess string
 	ignoreTerm   bool
@@ -516,6 +518,7 @@ func (h *effectHarness) runScenario(t *testing.T, b *strings.Builder, def config
 	} else {
 		t.Setenv("PLECT_EFFECT_FAIL_OUTPUT", "")
 	}
+	h.operands = scenario.Operands
 	for _, file := range scenario.Files {
 		path := filepath.Join(h.homeDir, file.Path)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -818,6 +821,23 @@ func (h *effectHarness) runHook(t *testing.T, hook string, def config.TaskDefini
 			return "declined: " + err.Error()
 		}
 		return "pid: " + strconv.Quote(string(stdout))
+	case "terminal.send_text", "terminal.send_keys":
+		// Consumers run these verbs as `sh -c "$verb" <name> <operand>`, so the
+		// record goes through that same command string.
+		verb := strings.TrimPrefix(hook, "terminal.")
+		binding := &TerminalBinding{Ops: def.Terminal, Outputs: self, Dir: h.workspace, SourcePath: def.SourcePath, From: def.Ownership()}
+		command, err := TerminalCommand(binding, verb, session, t.TempDir())
+		if err != nil {
+			return "declined: " + err.Error()
+		}
+		for _, operand := range h.operands {
+			run := exec.CommandContext(ctx, "sh", "-c", command, "terminal-"+verb, operand)
+			run.Dir = h.workspace
+			if out, err := run.CombinedOutput(); err != nil {
+				return fmt.Sprintf("declined: %v: %s", err, out)
+			}
+		}
+		return "sent"
 	default:
 		t.Fatalf("scenario names unknown hook %q", hook)
 		return ""

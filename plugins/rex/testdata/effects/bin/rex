@@ -1,0 +1,75 @@
+#!/usr/bin/env sh
+# Stands in for the Rex CLI: records what it was asked to do and keeps just
+# enough server state, one "session-id session-label block-id block-label
+# state" line per terminal block, to answer the way a real server would. A
+# block whose terminal exited is gone, as in Rex, though its session stays
+# while another block remains. A scenario seeds the state through the same
+# file, which every scenario that needs one overwrites; its "# ls-fails"
+# line makes listing fail, and "# slow" makes a new terminal report its
+# process only on the second ask.
+plect-effect-record rex "$@"
+spy="$HOME/rex-spy"
+db="$spy/blocks"
+mkdir -p "$spy"
+touch "$db"
+cmd=$1 sub=${2-}
+session='' block='' a1='' a2='' last=''
+shift
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -s) session=$2; shift 2 ;;
+    -b) block=$2; shift 2 ;;
+    --json|--) shift ;;
+    --cwd) shift 2 ;;
+    *) a1=$a2; a2=$1; last=$1; shift ;;
+  esac
+done
+row() { awk -v s="$session" -v b="$block" '$1 == s && $3 == b && $5 == "live"' "$db"; }
+flag() { grep -qx "# $1" "$db"; }
+case "$cmd" in
+  ls)
+    ! flag ls-fails || exit 1
+    awk '$1 != "#" && !seen[$1]++ { printf "%s\t%s\n", $1, $2 }' "$db" \
+      | jq -Rn '{sessions: [inputs | split("\t") | {session_id: .[0], label: .[1]}]}'
+    ;;
+  new)
+    n=$(($(wc -l < "$db") + 1))
+    printf 'session:spy-%s %s block:spy-%s shell live\n' "$n" "$last" "$n" >> "$db"
+    jq -nc --arg s "session:spy-$n" --arg b "block:spy-$n" \
+      '{session_id: $s, initial_windows: [{block_ids: [$b]}]}'
+    ;;
+  kill)
+    grep -q "^$last " "$db" || exit 3
+    awk -v s="$last" '$1 != s' "$db" > "$db.next" && mv "$db.next" "$db"
+    ;;
+  block)
+    case "$sub" in
+      ls)
+        awk -v s="$session" '$1 == s && $5 == "live" { printf "%s\t%s\n", $3, $4 }' "$db" \
+          | jq -Rn '{blocks: [inputs | split("\t") | {block_id: .[0], label: .[1]}]}'
+        ;;
+      rename)
+        awk -v b="$a1" -v l="$a2" '$3 == b { $4 = l } { print }' "$db" > "$db.next" && mv "$db.next" "$db"
+        ;;
+      call)
+        [ -n "$(row)" ] || exit 3
+        case "$last" in
+          process)
+            if flag slow && [ ! -e "$PLECT_EFFECT_STATE/slow.asked" ]; then
+              : > "$PLECT_EFFECT_STATE/slow.asked"
+              printf '%s\n' '{"last_exit":null}'
+            else
+              jq -nc --argjson pid "$PLECT_EFFECT_PID" '{child: {pid: $pid, name: "bash"}, last_exit: null}'
+            fi
+            ;;
+          size) printf '%s\n' '{"columns":80,"rows":2}' ;;
+        esac
+        ;;
+    esac
+    ;;
+  capture)
+    [ -n "$(row)" ] || exit 3
+    printf '%s\n' "scrolled-off line" "screen line 1" "screen line 2"
+    ;;
+esac
+exit 0

@@ -52,6 +52,10 @@ type effectScenario struct {
 	// Capture is what the terminal's capture verb reports, for a script that
 	// waits on what the endpoint displays.
 	Capture string `toml:"capture"`
+	// Operands are what a terminal.send_text or terminal.send_keys hook sends,
+	// one verb call per operand in order, so a provider's own rewriting of
+	// what it is asked to type is part of the record.
+	Operands []string `toml:"operands"`
 	// Artifacts name files a setup generated rather than invoked, each
 	// located by the output key that carries its directory. A generated
 	// wrapper script is as much the effect's product as any call it made.

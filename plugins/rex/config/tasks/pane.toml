@@ -1,0 +1,168 @@
+[pane]
+kind  = "effect"
+scope = "run"
+
+# Rex labels are not unique, so the label only finds the session once; every
+# later action targets the session and block ids, because without a block Rex
+# picks whichever block a person focused last. The block's own label lets a
+# later setup find it among a person's blocks. A session whose labeled block
+# is gone is replaced: Rex keeps a session while any block remains.
+[pane.setup]
+type   = "shell"
+script = '''
+block_label=plect-pane
+# The process is reported a moment after the terminal exists, and consumers
+# ask for its pid as soon as setup returns.
+ready() {
+  rex block call -s "$1" -b "$2" process 2>/dev/null \
+    | jq -e '.last_exit == null and .child.pid != null' >/dev/null
+}
+sessions=$(rex ls --json) || { echo "failed to list Rex sessions" >&2; exit 1; }
+ids=$(printf '%s\n' "$sessions" | jq -r --arg label "$session_name" '.sessions[] | select(.label == $label) | .session_id') \
+  || { echo "failed to read the Rex session list" >&2; exit 1; }
+set -- $ids
+if [ "$#" -gt 1 ]; then
+  echo "more than one Rex session is labeled $session_name: $*" >&2
+  exit 1
+fi
+id=${1-}
+block=
+if [ -n "$id" ]; then
+  blocks=$(rex block ls -s "$id" --json) || { echo "failed to list blocks of Rex session $id" >&2; exit 1; }
+  set -- $(printf '%s\n' "$blocks" | jq -r --arg label "$block_label" '.blocks[] | select(.label == $label) | .block_id')
+  if [ "$#" -eq 1 ] && ready "$id" "$1"; then
+    block=$1
+  else
+    rex kill "$id" >/dev/null || { echo "failed to replace Rex session $id" >&2; exit 1; }
+    id=
+  fi
+fi
+if [ -z "$id" ]; then
+  created=$(rex new "$session_name" --cwd "$PWD" --json) \
+    || { echo "failed to create Rex session $session_name" >&2; exit 1; }
+  id=$(printf '%s\n' "$created" | jq -er '.session_id') \
+    && block=$(printf '%s\n' "$created" | jq -er '.initial_windows[0].block_ids[0]') \
+    || { echo "Rex did not report the new session's terminal" >&2; exit 1; }
+  rex block rename -s "$id" "$block" "$block_label" >/dev/null \
+    || { echo "failed to label the terminal of Rex session $id" >&2; exit 1; }
+fi
+n=0
+until ready "$id" "$block"; do
+  n=$((n + 1))
+  [ "$n" -lt 50 ] || { echo "Rex session $session_name has no running terminal" >&2; exit 1; }
+  sleep 0.1
+done
+jq -nc --arg name "$session_name" --arg id "$id" --arg block "$block" \
+  '{session_name:$name, session_id:$id, block_id:$block}'
+'''
+
+[pane.setup.bind]
+session_name = { from = "session.name" }
+
+# Ending the session also ends any tab or split a person opened in it.
+[pane.cleanup]
+type   = "shell"
+script = 'rex kill "$session_id" >/dev/null 2>&1 || true'
+
+[pane.cleanup.bind]
+session_id = { from = "self.outputs.session_id" }
+
+# The agent's block is the liveness signal, not the session, which outlives
+# it while a person's tab remains. An exited block is gone, so the call fails.
+[pane.health.alive]
+type   = "shell"
+script = '''rex block call -s "$session_id" -b "$block_id" process | jq -e '.last_exit == null' >/dev/null'''
+
+[pane.health.alive.bind]
+session_id = { from = "self.outputs.session_id" }
+block_id   = { from = "self.outputs.block_id" }
+
+# Rex's capture includes scrollback, while consumers judge what the screen
+# shows now, so only the last screenful is kept. Rex omits trailing blank rows,
+# so after a clear a few stale lines from above the screen can remain.
+[pane.health.activity]
+type   = "shell"
+script = '''
+rows=$(rex block call -s "$session_id" -b "$block_id" size | jq -er '.rows') || exit 1
+all=$(rex capture -s "$session_id" -b "$block_id") || exit 1
+PANE=$(printf '%s\n' "$all" | tail -n "$rows")
+# cksum, not sha256sum/shasum: POSIX, present on both GNU and BSD userlands,
+# and this is a change detector rather than a security digest.
+FP=$(printf '%s' "$PANE" | cksum | tr -d ' \t')
+# No silence_expected: a pane's contents cannot establish that quiet is
+# intended, so this probe never pardons silence.
+jq -nc --arg fp "$FP" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  '{fingerprint: $fp, observed_at: $at}'
+'''
+
+[pane.health.activity.bind]
+session_id = { from = "self.outputs.session_id" }
+block_id   = { from = "self.outputs.block_id" }
+
+# No attach verb: Rex has no in-terminal attach, and a Rex session is opened
+# from a Rex client (where it is listed under this session's name) instead.
+[pane.terminal.capture]
+type   = "shell"
+script = '''
+rows=$(rex block call -s "$session_id" -b "$block_id" size | jq -er '.rows') || exit 1
+all=$(rex capture -s "$session_id" -b "$block_id") || exit 1
+printf '%s\n' "$all" | tail -n "$rows"
+'''
+
+[pane.terminal.capture.bind]
+session_id = { from = "self.outputs.session_id" }
+block_id   = { from = "self.outputs.block_id" }
+
+[pane.terminal.send_text]
+type    = "exec"
+command = "rex"
+args    = ["send", "-s", { from = "self.outputs.session_id" }, "-b", { from = "self.outputs.block_id" }, "--"]
+
+# Consumers send tmux-style key tokens. Rex already accepts names such as
+# Enter or Escape as they are, so only tmux's own spellings and its modifier
+# prefixes need rewriting.
+[pane.terminal.send_keys]
+type   = "shell"
+script = '''
+key=$1
+mods=
+while :; do
+  case $key in
+    C-?*) mods="${mods}ctrl+";  key=${key#C-} ;;
+    M-?*) mods="${mods}alt+";   key=${key#M-} ;;
+    S-?*) mods="${mods}shift+"; key=${key#S-} ;;
+    *) break ;;
+  esac
+done
+case $key in
+  BSpace) key=backspace ;;
+  BTab)   key=tab; mods="${mods}shift+" ;;
+  PPage)  key=pageup ;;
+  NPage)  key=pagedown ;;
+  DC)     key=delete ;;
+  IC)     key=insert ;;
+esac
+exec rex send-key -s "$session_id" -b "$block_id" -- "$mods$key"
+'''
+
+[pane.terminal.send_keys.bind]
+session_id = { from = "self.outputs.session_id" }
+block_id   = { from = "self.outputs.block_id" }
+
+# On Linux this is the shell itself; on macOS Rex puts login(1) in between.
+[pane.terminal.pid]
+type   = "shell"
+script = '''rex block call -s "$session_id" -b "$block_id" process | jq -er '.child.pid' '''
+
+[pane.terminal.pid.bind]
+session_id = { from = "self.outputs.session_id" }
+block_id   = { from = "self.outputs.block_id" }
+
+[pane.outputs_schema]
+type     = "object"
+required = ["session_name", "session_id", "block_id"]
+
+[pane.outputs_schema.properties]
+session_name = { type = "string" }
+session_id   = { type = "string" }
+block_id     = { type = "string" }

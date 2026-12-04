@@ -167,6 +167,7 @@ func TestShippedCatalog_EffectActionsResolve(t *testing.T) {
 	// input a shipped effect declares.
 	kitchen := map[string]any{
 		"session_id":     "11111111-1111-1111-1111-111111111111",
+		"block_id":       "block:11111111-1111-1111-1111-111111111111",
 		"pid":            12345,
 		"socket_path":    "/tmp/claude-channel/x.sock",
 		"mcp_config":     "/tmp/plect-mcp.json",

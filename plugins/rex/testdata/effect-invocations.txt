@@ -1,0 +1,97 @@
+== pane:fresh / setup
+call[0]: "rex" "ls" "--json"
+call[1]: "rex" "new" "acme/widget-1" "--cwd" "<workspace>" "--json"
+call[2]: "rex" "block" "rename" "-s" "session:spy-1" "block:spy-1" "plect-pane"
+call[3]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+outputs: {"block_id":"block:spy-1","session_id":"session:spy-1","session_name":"acme/widget-1"}
+
+== pane:fresh / health.alive
+call[0]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+alive
+
+== pane:fresh / health.activity
+call[0]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "size"
+call[1]: "rex" "capture" "-s" "session:spy-1" "-b" "block:spy-1"
+call[2]: "date" "-u" "+%Y-%m-%dT%H:%M:%SZ"
+activity: fingerprint="23540779327" silence_expected=false
+
+== pane:fresh / terminal.capture
+call[0]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "size"
+call[1]: "rex" "capture" "-s" "session:spy-1" "-b" "block:spy-1"
+captured: "screen line 1\nscreen line 2\n"
+
+== pane:fresh / terminal.pid
+call[0]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+pid: "<pid>\n"
+
+== pane:fresh / cleanup
+call[0]: "rex" "kill" "session:spy-1"
+cleaned
+
+== pane:waits-until-the-new-terminal-reports-its-process / setup
+call[0]: "rex" "ls" "--json"
+call[1]: "rex" "new" "acme/widget-1" "--cwd" "<workspace>" "--json"
+call[2]: "rex" "block" "rename" "-s" "session:spy-2" "block:spy-2" "plect-pane"
+call[3]: "rex" "block" "call" "-s" "session:spy-2" "-b" "block:spy-2" "process"
+call[4]: "rex" "block" "call" "-s" "session:spy-2" "-b" "block:spy-2" "process"
+outputs: {"block_id":"block:spy-2","session_id":"session:spy-2","session_name":"acme/widget-1"}
+
+== pane:a-failed-listing-creates-nothing / setup
+call[0]: "rex" "ls" "--json"
+declined: task "pane" setup: exit status 1
+
+== pane:reuses-the-labeled-block-among-a-persons-blocks / setup
+call[0]: "rex" "ls" "--json"
+call[1]: "rex" "block" "ls" "-s" "session:spy-1" "--json"
+call[2]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+call[3]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+outputs: {"block_id":"block:spy-1","session_id":"session:spy-1","session_name":"acme/widget-1"}
+
+== pane:replaces-a-session-whose-labeled-block-exited / setup
+call[0]: "rex" "ls" "--json"
+call[1]: "rex" "block" "ls" "-s" "session:spy-1" "--json"
+call[2]: "rex" "kill" "session:spy-1"
+call[3]: "rex" "new" "acme/widget-1" "--cwd" "<workspace>" "--json"
+call[4]: "rex" "block" "rename" "-s" "session:spy-1" "block:spy-1" "plect-pane"
+call[5]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+outputs: {"block_id":"block:spy-1","session_id":"session:spy-1","session_name":"acme/widget-1"}
+
+== pane:refuses-a-label-two-sessions-share / setup
+call[0]: "rex" "ls" "--json"
+declined: task "pane" setup: exit status 1
+
+== pane:ignores-a-session-the-label-only-prefixes / setup
+call[0]: "rex" "ls" "--json"
+call[1]: "rex" "new" "acme/widget-1" "--cwd" "<workspace>" "--json"
+call[2]: "rex" "block" "rename" "-s" "session:spy-2" "block:spy-2" "plect-pane"
+call[3]: "rex" "block" "call" "-s" "session:spy-2" "-b" "block:spy-2" "process"
+outputs: {"block_id":"block:spy-2","session_id":"session:spy-2","session_name":"acme/widget-1"}
+
+== pane:an-exited-block-is-not-alive-while-a-persons-tab-remains / health.alive
+call[0]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+declined: exit status 4
+
+== pane:send-text-is-literal / terminal.send_text
+call[0]: "rex" "send" "-s" "session:spy-1" "-b" "block:spy-1" "--" "-n Enter"
+call[1]: "rex" "send" "-s" "session:spy-1" "-b" "block:spy-1" "--" "two words"
+sent
+
+== pane:send-keys-rewrites-tmux-tokens / terminal.send_keys
+call[0]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "Enter"
+call[1]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "ctrl+c"
+call[2]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "alt+x"
+call[3]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "ctrl+alt+a"
+call[4]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "shift+Left"
+call[5]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "backspace"
+call[6]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "shift+tab"
+call[7]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "pageup"
+call[8]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "pagedown"
+call[9]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "delete"
+call[10]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "insert"
+call[11]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "Escape"
+call[12]: "rex" "send-key" "-s" "session:spy-1" "-b" "block:spy-1" "--" "-"
+sent
+
+== pane:cleanup-tolerates-a-session-already-gone / cleanup
+call[0]: "rex" "kill" "session:spy-1"
+cleaned
