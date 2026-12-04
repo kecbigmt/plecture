@@ -1,0 +1,40 @@
+#!/usr/bin/env sh
+# Stands in for the Rex CLI: records what it was asked to do and keeps just
+# enough session state, one "id label state" line per session, to answer the
+# way a real server would before and after a session exists or its terminal
+# exits. A scenario seeds sessions that already exist through the same file.
+plect-effect-record rex "$@"
+db="$HOME/rex-spy/sessions"
+mkdir -p "$(dirname "$db")"
+touch "$db"
+target() { while [ "$#" -gt 0 ]; do [ "$1" = -s ] && { echo "$2"; return; }; shift; done; }
+state() { awk -v id="$1" '$1 == id { print $3 }' "$db"; }
+case "$1" in
+  ls)
+    awk '{ printf "%s\t%s\n", $1, $2 }' "$db" \
+      | jq -Rn '{sessions: [inputs | split("\t") | {session_id: .[0], label: .[1]}]}'
+    ;;
+  new)
+    n=$(($(wc -l < "$db") + 1))
+    printf 'session:spy-%s %s live\n' "$n" "$2" >> "$db"
+    jq -nc --arg id "session:spy-$n" '{session_id: $id}'
+    ;;
+  kill)
+    [ -n "$(state "$2")" ] || exit 3
+    awk -v id="$2" '$1 != id' "$db" > "$db.next" && mv "$db.next" "$db"
+    ;;
+  block)
+    # A session whose terminal exited has no block left to call.
+    [ "$(state "$(target "$@")")" = live ] || exit 3
+    eval "method=\${$#}"
+    case "$method" in
+      process) jq -nc --argjson pid "$PLECT_EFFECT_PID" '{child: {pid: $pid, name: "bash"}, last_exit: null}' ;;
+      size)    printf '%s\n' '{"columns":80,"rows":2}' ;;
+    esac
+    ;;
+  capture)
+    [ "$(state "$(target "$@")")" = live ] || exit 3
+    printf '%s\n' "scrolled-off line" "screen line 1" "screen line 2"
+    ;;
+esac
+exit 0

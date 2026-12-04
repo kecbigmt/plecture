@@ -11,7 +11,7 @@
 # docs/design/plugin-packaging.md's Package format section for the src/
 # bin/ scripts/ layout convention.
 #
-# tmux/claude/codex/slack are flat ids, not grouped under a shared
+# tmux/rex/claude/codex/slack are flat ids, not grouped under a shared
 # directory: docs/adr/2026-08-17-plugin-boundary-contracts.md rejected a
 # `session/` grouping directory because "session" discriminates nothing in
 # this catalog (every plugin serves sessions) and would mix different
@@ -23,6 +23,7 @@ description = "Plecture's official plugin catalog: reusable effect, resource, ta
 
 plugins = [
   "tmux",
+  "rex",
   "claude",
   "codex",
   "slack",

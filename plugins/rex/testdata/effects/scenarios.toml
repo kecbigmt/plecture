@@ -1,0 +1,53 @@
+# What each of this plugin's effects is exercised with when its invocation
+# record is regenerated. The stand-ins under bin/ answer for the Rex CLI and
+# pin the clock, so the recorded pane fingerprint is reproducible. A seeded
+# rex-spy/sessions file is the Rex server's state before the run, one
+# "id label state" line per session.
+
+[[pane]]
+name = "fresh"
+
+[[pane]]
+name  = "reuses-a-live-session"
+hooks = ["setup"]
+files = [{ path = "rex-spy/sessions", content = "session:spy-1 acme/widget-1 live\n" }]
+
+[[pane]]
+name  = "replaces-a-session-whose-terminal-exited"
+hooks = ["setup"]
+files = [{ path = "rex-spy/sessions", content = "session:spy-1 acme/widget-1 exited\n" }]
+
+[[pane]]
+name  = "refuses-a-label-two-sessions-share"
+hooks = ["setup"]
+files = [{ path = "rex-spy/sessions", content = "session:spy-1 acme/widget-1 live\nsession:spy-2 acme/widget-1 live\n" }]
+
+[[pane]]
+name  = "ignores-a-session-the-label-only-prefixes"
+hooks = ["setup"]
+files = [{ path = "rex-spy/sessions", content = "session:spy-1 acme/widget-10 live\n" }]
+
+[[pane]]
+name  = "an-exited-terminal-is-not-alive"
+hooks = ["health.alive"]
+self  = { session_name = "acme/widget-1", session_id = "session:spy-1" }
+files = [{ path = "rex-spy/sessions", content = "session:spy-1 acme/widget-1 exited\n" }]
+
+[[pane]]
+name     = "send-text-is-literal"
+hooks    = ["terminal.send_text"]
+self     = { session_name = "acme/widget-1", session_id = "session:spy-1" }
+files    = [{ path = "rex-spy/sessions", content = "session:spy-1 acme/widget-1 live\n" }]
+operands = ["-n Enter", "two words"]
+
+[[pane]]
+name     = "send-keys-rewrites-tmux-tokens"
+hooks    = ["terminal.send_keys"]
+self     = { session_name = "acme/widget-1", session_id = "session:spy-1" }
+files    = [{ path = "rex-spy/sessions", content = "session:spy-1 acme/widget-1 live\n" }]
+operands = ["Enter", "C-c", "M-x", "C-M-a", "S-Left", "BSpace", "BTab", "PPage", "NPage", "DC", "IC", "Escape"]
+
+[[pane]]
+name  = "cleanup-tolerates-a-session-already-gone"
+hooks = ["cleanup"]
+self  = { session_name = "acme/widget-1", session_id = "session:spy-1" }
