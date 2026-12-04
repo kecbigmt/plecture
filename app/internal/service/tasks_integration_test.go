@@ -760,6 +760,32 @@ func TestIntegration_AttachWithoutDeclarationFails(t *testing.T) {
 	}
 }
 
+func TestIntegration_AttachOnATerminalWithoutTheAttachVerbIsNotAttachable(t *testing.T) {
+	workspaceDirsRoot := setupE2ERepo(t)
+	setupFakeScripts(t)
+	store := state.NewStore(t.TempDir())
+
+	cfg := writeIntegrationFixture(t, workspaceDirsRoot, "default",
+		[]taskFixture{
+			{id: "envfile", scope: "session", setup: `echo '{}'`, cleanup: "true"},
+			{id: "pane", scope: "run", setup: `echo '{}'`, cleanup: "true", capture: "echo hi", partialTerminal: true},
+		},
+		[]nodeFixture{{id: "envfile"}, {id: "pane"}},
+	)
+
+	url := "https://github.com/testowner/testrepo/issues/10"
+	sessionName := "testowner/testrepo-10"
+
+	if _, err := Up(cfg, store, UpParams{Identifier: url}); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	_, err := Attach(cfg, store, AttachParams{Identifier: sessionName})
+	svcErr, ok := err.(*Error)
+	if !ok || svcErr.Code != ErrNotAttachable {
+		t.Fatalf("err = %v (%T), want code=%q", err, err, ErrNotAttachable)
+	}
+}
+
 // TestIntegration_CaptureResolvesRenderedOutput verifies the full happy path
 // for `plect capture`: a create → up sequence produces the capture task's
 // outputs, and Capture renders the declared template against those outputs
@@ -871,6 +897,32 @@ func TestIntegration_CaptureWithoutDeclarationFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected ErrNotCapturable when no task declares capture")
 	}
+	svcErr, ok := err.(*Error)
+	if !ok || svcErr.Code != ErrNotCapturable {
+		t.Fatalf("err = %v (%T), want code=%q", err, err, ErrNotCapturable)
+	}
+}
+
+func TestIntegration_CaptureOnATerminalWithoutTheCaptureVerbIsNotCapturable(t *testing.T) {
+	workspaceDirsRoot := setupE2ERepo(t)
+	setupFakeScripts(t)
+	store := state.NewStore(t.TempDir())
+
+	cfg := writeIntegrationFixture(t, workspaceDirsRoot, "default",
+		[]taskFixture{
+			{id: "envfile", scope: "session", setup: `echo '{}'`, cleanup: "true"},
+			{id: "pane", scope: "run", setup: `echo '{}'`, cleanup: "true", attach: "echo attach", partialTerminal: true},
+		},
+		[]nodeFixture{{id: "envfile"}, {id: "pane"}},
+	)
+
+	url := "https://github.com/testowner/testrepo/issues/704"
+	sessionName := "testowner/testrepo-704"
+
+	if _, err := Up(cfg, store, UpParams{Identifier: url}); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	_, err := Capture(cfg, store, CaptureParams{Identifier: sessionName})
 	svcErr, ok := err.(*Error)
 	if !ok || svcErr.Code != ErrNotCapturable {
 		t.Fatalf("err = %v (%T), want code=%q", err, err, ErrNotCapturable)
