@@ -77,14 +77,16 @@ type taskFixture struct {
 	sendText string
 	sendKeys string
 	extra    string
+	// partialTerminal declares only the terminal verbs the fixture sets,
+	// instead of stubbing the rest, so a case can exercise an absent verb.
+	partialTerminal bool
 }
 
 // stubTerminalVerb fills an unset [terminal] verb with a trivial
 // always-succeeds command, so a fixture that only cares about (say) attach
-// can leave capture/send_text/send_keys unset without tripping the
-// all-or-nothing [terminal] validation.
-func stubTerminalVerb(v string) string {
-	if v == "" {
+// still declares a working capture/send_text/send_keys.
+func stubTerminalVerb(v string, partial bool) string {
+	if v == "" && !partial {
 		return "true"
 	}
 	return v
@@ -132,19 +134,19 @@ func effectFixtureDoc(d taskFixture) string {
 			struct {
 				path   string
 				script string
-			}{"terminal.attach", stubTerminalVerb(d.attach)},
+			}{"terminal.attach", stubTerminalVerb(d.attach, d.partialTerminal)},
 			struct {
 				path   string
 				script string
-			}{"terminal.capture", stubTerminalVerb(d.capture)},
+			}{"terminal.capture", stubTerminalVerb(d.capture, d.partialTerminal)},
 			struct {
 				path   string
 				script string
-			}{"terminal.send_text", stubTerminalVerb(d.sendText)},
+			}{"terminal.send_text", stubTerminalVerb(d.sendText, d.partialTerminal)},
 			struct {
 				path   string
 				script string
-			}{"terminal.send_keys", stubTerminalVerb(d.sendKeys)},
+			}{"terminal.send_keys", stubTerminalVerb(d.sendKeys, d.partialTerminal)},
 		)
 	}
 	for _, action := range actions {

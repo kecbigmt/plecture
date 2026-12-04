@@ -181,11 +181,13 @@
     </ul>
   </section>
 
+  {{- if .Runtime.AttachCommand }}
   <section class="rounded-lg border border-border bg-card p-3 text-card-foreground">
     <h3 class="mb-2 flex items-center gap-1.5 text-label font-semibold text-muted-foreground">{{ template "icon-terminal" "size-4" }}Attach</h3>
     {{- /* attach is a TTY handoff: not supported over the web, shown as a copy-paste hint only. */}}
     <code class="block break-all rounded-md bg-muted p-2 font-mono text-label">{{ .Runtime.AttachCommand }}</code>
   </section>
+  {{- end }}
 
 </div>{{end}}
 

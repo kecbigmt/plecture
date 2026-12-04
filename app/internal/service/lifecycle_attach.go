@@ -41,7 +41,7 @@ func Attach(cfg *config.Config, store *state.Store, params AttachParams) (*Attac
 	}
 
 	target := plan.TerminalTask()
-	if target == nil {
+	if target == nil || target.Terminal.Attach == nil {
 		return nil, &Error{Code: ErrNotAttachable, Message: "this workflow has no attach target"}
 	}
 

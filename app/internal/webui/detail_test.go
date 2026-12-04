@@ -83,6 +83,29 @@ func TestDetail_WorkdirRendering(t *testing.T) {
 	}
 }
 
+// detail: the attach hint is shown only when the workflow declares an attach
+// verb, so a terminal without one leaves no empty command box behind.
+func TestDetail_AttachRendering(t *testing.T) {
+	tests := []struct {
+		name       string
+		command    string
+		wantAttach bool
+	}{
+		{"declared", "some-runtime attach owner/repo-7", true},
+		{"undeclared", "", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			status := sampleShow()
+			status.Runtime.AttachCommand = tc.command
+			body := get(t, &fakeService{status: status}, "/sessions/owner/repo-7").Body.String()
+			if got := strings.Contains(body, "Attach</h3>"); got != tc.wantAttach {
+				t.Errorf("attach section shown = %v, want %v", got, tc.wantAttach)
+			}
+		})
+	}
+}
+
 // detail: a non-URL resource id renders as plain text, not a broken anchor.
 func TestDetail_NonURLResourceIsPlainText(t *testing.T) {
 	status := sampleShow()

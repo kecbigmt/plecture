@@ -42,7 +42,7 @@ func Capture(cfg *config.Config, store *state.Store, params CaptureParams) (*Cap
 	}
 
 	target := plan.TerminalTask()
-	if target == nil {
+	if target == nil || target.Terminal.Capture == nil {
 		return nil, &Error{Code: ErrNotCapturable, Message: "this workflow has no capture-declaring task"}
 	}
 
