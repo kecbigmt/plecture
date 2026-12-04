@@ -26,7 +26,7 @@ case "$1" in
   block)
     # A session whose terminal exited has no block left to call.
     [ "$(state "$(target "$@")")" = live ] || exit 3
-    eval "method=\${$#}"
+    for method; do :; done
     case "$method" in
       process) jq -nc --argjson pid "$PLECT_EFFECT_PID" '{child: {pid: $pid, name: "bash"}, last_exit: null}' ;;
       size)    printf '%s\n' '{"columns":80,"rows":2}' ;;
