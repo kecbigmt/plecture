@@ -2,14 +2,11 @@
 kind  = "effect"
 scope = "run"
 
-# Rex labels are not unique, so the session label only finds the session
-# once. Every later action targets the session id and the block id setup
-# outputs: without a block, Rex picks the session's focused block, which is
-# whichever tab or split a person opened last, not the agent's terminal. The
-# block carries its own label so a later setup can find it again among blocks
-# a person added. A session whose labeled block is gone or has exited is
-# replaced rather than reused: Rex keeps a session while any block remains,
-# where a multiplexer that drops the session would simply start a fresh one.
+# Rex labels are not unique, so the label only finds the session once; every
+# later action targets the session and block ids, because without a block Rex
+# picks whichever block a person focused last. The block's own label lets a
+# later setup find it among a person's blocks. A session whose labeled block
+# is gone is replaced: Rex keeps a session while any block remains.
 [pane.setup]
 type   = "shell"
 script = '''
@@ -80,12 +77,9 @@ script = '''rex block call -s "$session_id" -b "$block_id" process | jq -e '.las
 session_id = { from = "self.outputs.session_id" }
 block_id   = { from = "self.outputs.block_id" }
 
-# Rex's capture always includes scrollback, while consumers judge what the
-# screen shows now (an input box, a prompt), so both the fingerprint and the
-# capture verb keep only the last screenful of lines. Rex omits blank rows
-# below the last written line, so a screen that is not yet full can carry a
-# few lines from just above it; that only matters after a clear, where the
-# lines above are stale.
+# Rex's capture includes scrollback, while consumers judge what the screen
+# shows now, so only the last screenful is kept. Rex omits trailing blank rows,
+# so after a clear a few stale lines from above the screen can remain.
 [pane.health.activity]
 type   = "shell"
 script = '''
@@ -155,9 +149,7 @@ exec rex send-key -s "$session_id" -b "$block_id" -- "$mods$key"
 session_id = { from = "self.outputs.session_id" }
 block_id   = { from = "self.outputs.block_id" }
 
-# On Linux this is the shell itself, so whatever the shell starts is its
-# direct child. On macOS Rex starts the shell under login(1), which would put
-# one more process in between.
+# On Linux this is the shell itself; on macOS Rex puts login(1) in between.
 [pane.terminal.pid]
 type   = "shell"
 script = '''rex block call -s "$session_id" -b "$block_id" process | jq -er '.child.pid' '''
