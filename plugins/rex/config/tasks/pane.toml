@@ -2,46 +2,67 @@
 kind  = "effect"
 scope = "run"
 
-# Rex labels are not unique, so the label only finds the session once; every
-# later action targets the session id setup outputs, which no other session
-# can share or prefix-match. A labeled session whose terminal has exited is
-# replaced rather than reused: Rex keeps such a session with no terminal in
-# it, where a multiplexer that drops it would simply start a fresh one.
+# Rex labels are not unique, so the session label only finds the session
+# once. Every later action targets the session id and the block id setup
+# outputs: without a block, Rex picks the session's focused block, which is
+# whichever tab or split a person opened last, not the agent's terminal. The
+# block carries its own label so a later setup can find it again among blocks
+# a person added. A session whose labeled block is gone or has exited is
+# replaced rather than reused: Rex keeps a session while any block remains,
+# where a multiplexer that drops the session would simply start a fresh one.
 [pane.setup]
 type   = "shell"
 script = '''
-live() {
-  rex block call -s "$1" process 2>/dev/null | jq -e '.last_exit == null' >/dev/null
+block_label=plect-pane
+# The process is reported a moment after the terminal exists, and consumers
+# ask for its pid as soon as setup returns.
+ready() {
+  rex block call -s "$1" -b "$2" process 2>/dev/null \
+    | jq -e '.last_exit == null and .child.pid != null' >/dev/null
 }
-ids=$(rex ls --json | jq -r --arg label "$session_name" '.sessions[] | select(.label == $label) | .session_id') \
-  || { echo "failed to list Rex sessions" >&2; exit 1; }
+sessions=$(rex ls --json) || { echo "failed to list Rex sessions" >&2; exit 1; }
+ids=$(printf '%s\n' "$sessions" | jq -r --arg label "$session_name" '.sessions[] | select(.label == $label) | .session_id') \
+  || { echo "failed to read the Rex session list" >&2; exit 1; }
 set -- $ids
 if [ "$#" -gt 1 ]; then
   echo "more than one Rex session is labeled $session_name: $*" >&2
   exit 1
 fi
 id=${1-}
-if [ -n "$id" ] && ! live "$id"; then
-  rex kill "$id" >/dev/null || { echo "failed to remove exited Rex session $id" >&2; exit 1; }
-  id=
+block=
+if [ -n "$id" ]; then
+  blocks=$(rex block ls -s "$id" --json) || { echo "failed to list blocks of Rex session $id" >&2; exit 1; }
+  set -- $(printf '%s\n' "$blocks" | jq -r --arg label "$block_label" '.blocks[] | select(.label == $label) | .block_id')
+  if [ "$#" -eq 1 ] && ready "$id" "$1"; then
+    block=$1
+  else
+    rex kill "$id" >/dev/null || { echo "failed to replace Rex session $id" >&2; exit 1; }
+    id=
+  fi
 fi
 if [ -z "$id" ]; then
-  id=$(rex new "$session_name" --cwd "$PWD" --json | jq -er '.session_id') \
+  created=$(rex new "$session_name" --cwd "$PWD" --json) \
     || { echo "failed to create Rex session $session_name" >&2; exit 1; }
+  id=$(printf '%s\n' "$created" | jq -er '.session_id') \
+    && block=$(printf '%s\n' "$created" | jq -er '.initial_windows[0].block_ids[0]') \
+    || { echo "Rex did not report the new session's terminal" >&2; exit 1; }
+  rex block rename -s "$id" "$block" "$block_label" >/dev/null \
+    || { echo "failed to label the terminal of Rex session $id" >&2; exit 1; }
 fi
-# A new terminal can take a moment before its process is reported.
 n=0
-until live "$id"; do
+until ready "$id" "$block"; do
   n=$((n + 1))
   [ "$n" -lt 50 ] || { echo "Rex session $session_name has no running terminal" >&2; exit 1; }
   sleep 0.1
 done
-jq -nc --arg name "$session_name" --arg id "$id" '{session_name:$name, session_id:$id}'
+jq -nc --arg name "$session_name" --arg id "$id" --arg block "$block" \
+  '{session_name:$name, session_id:$id, block_id:$block}'
 '''
 
 [pane.setup.bind]
 session_name = { from = "session.name" }
 
+# Ending the session also ends any tab or split a person opened in it.
 [pane.cleanup]
 type   = "shell"
 script = 'rex kill "$session_id" >/dev/null 2>&1 || true'
@@ -49,13 +70,15 @@ script = 'rex kill "$session_id" >/dev/null 2>&1 || true'
 [pane.cleanup.bind]
 session_id = { from = "self.outputs.session_id" }
 
-# The session itself is not the liveness signal: it outlives its shell.
+# The agent's block is the liveness signal, not the session, which outlives
+# it while a person's tab remains. An exited block is gone, so the call fails.
 [pane.health.alive]
 type   = "shell"
-script = '''rex block call -s "$session_id" process | jq -e '.last_exit == null' >/dev/null'''
+script = '''rex block call -s "$session_id" -b "$block_id" process | jq -e '.last_exit == null' >/dev/null'''
 
 [pane.health.alive.bind]
 session_id = { from = "self.outputs.session_id" }
+block_id   = { from = "self.outputs.block_id" }
 
 # Rex's capture always includes scrollback, while consumers judge what the
 # screen shows now (an input box, a prompt), so both the fingerprint and the
@@ -66,8 +89,8 @@ session_id = { from = "self.outputs.session_id" }
 [pane.health.activity]
 type   = "shell"
 script = '''
-rows=$(rex block call -s "$session_id" size | jq -er '.rows') || exit 1
-all=$(rex capture -s "$session_id") || exit 1
+rows=$(rex block call -s "$session_id" -b "$block_id" size | jq -er '.rows') || exit 1
+all=$(rex capture -s "$session_id" -b "$block_id") || exit 1
 PANE=$(printf '%s\n' "$all" | tail -n "$rows")
 # cksum, not sha256sum/shasum: POSIX, present on both GNU and BSD userlands,
 # and this is a change detector rather than a security digest.
@@ -80,24 +103,26 @@ jq -nc --arg fp "$FP" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
 
 [pane.health.activity.bind]
 session_id = { from = "self.outputs.session_id" }
+block_id   = { from = "self.outputs.block_id" }
 
 # No attach verb: Rex has no in-terminal attach, and a Rex session is opened
 # from a Rex client (where it is listed under this session's name) instead.
 [pane.terminal.capture]
 type   = "shell"
 script = '''
-rows=$(rex block call -s "$session_id" size | jq -er '.rows') || exit 1
-all=$(rex capture -s "$session_id") || exit 1
+rows=$(rex block call -s "$session_id" -b "$block_id" size | jq -er '.rows') || exit 1
+all=$(rex capture -s "$session_id" -b "$block_id") || exit 1
 printf '%s\n' "$all" | tail -n "$rows"
 '''
 
 [pane.terminal.capture.bind]
 session_id = { from = "self.outputs.session_id" }
+block_id   = { from = "self.outputs.block_id" }
 
 [pane.terminal.send_text]
 type    = "exec"
 command = "rex"
-args    = ["send", "-s", { from = "self.outputs.session_id" }, "--"]
+args    = ["send", "-s", { from = "self.outputs.session_id" }, "-b", { from = "self.outputs.block_id" }, "--"]
 
 # Consumers send tmux-style key tokens. Rex already accepts names such as
 # Enter or Escape as they are, so only tmux's own spellings and its modifier
@@ -123,23 +148,29 @@ case $key in
   DC)     key=delete ;;
   IC)     key=insert ;;
 esac
-exec rex send-key -s "$session_id" "$mods$key"
+exec rex send-key -s "$session_id" -b "$block_id" -- "$mods$key"
 '''
 
 [pane.terminal.send_keys.bind]
 session_id = { from = "self.outputs.session_id" }
+block_id   = { from = "self.outputs.block_id" }
 
+# On Linux this is the shell itself, so whatever the shell starts is its
+# direct child. On macOS Rex starts the shell under login(1), which would put
+# one more process in between.
 [pane.terminal.pid]
 type   = "shell"
-script = '''rex block call -s "$session_id" process | jq -er '.child.pid' '''
+script = '''rex block call -s "$session_id" -b "$block_id" process | jq -er '.child.pid' '''
 
 [pane.terminal.pid.bind]
 session_id = { from = "self.outputs.session_id" }
+block_id   = { from = "self.outputs.block_id" }
 
 [pane.outputs_schema]
 type     = "object"
-required = ["session_name", "session_id"]
+required = ["session_name", "session_id", "block_id"]
 
 [pane.outputs_schema.properties]
 session_name = { type = "string" }
 session_id   = { type = "string" }
+block_id     = { type = "string" }

@@ -1,39 +1,72 @@
 #!/usr/bin/env sh
 # Stands in for the Rex CLI: records what it was asked to do and keeps just
-# enough session state, one "id label state" line per session, to answer the
-# way a real server would before and after a session exists or its terminal
-# exits. A scenario seeds sessions that already exist through the same file.
+# enough server state, one "session-id session-label block-id block-label
+# state" line per terminal block, to answer the way a real server would. A
+# block whose terminal exited is gone, as in Rex, though its session stays
+# while another block remains. A scenario seeds the state through the same
+# file; a rex-spy/ls-fails file makes listing fail, and a rex-spy/slow file
+# makes a new terminal report its process only on the second ask.
 plect-effect-record rex "$@"
-db="$HOME/rex-spy/sessions"
-mkdir -p "$(dirname "$db")"
+spy="$HOME/rex-spy"
+db="$spy/blocks"
+mkdir -p "$spy"
 touch "$db"
-target() { while [ "$#" -gt 0 ]; do [ "$1" = -s ] && { echo "$2"; return; }; shift; done; }
-state() { awk -v id="$1" '$1 == id { print $3 }' "$db"; }
-case "$1" in
+cmd=$1 sub=${2-}
+session= block= a1= a2= last=
+shift
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -s) session=$2; shift 2 ;;
+    -b) block=$2; shift 2 ;;
+    --json|--) shift ;;
+    --cwd) shift 2 ;;
+    *) a1=$a2; a2=$1; last=$1; shift ;;
+  esac
+done
+row() { awk -v s="$session" -v b="$block" '$1 == s && $3 == b && $5 == "live"' "$db"; }
+case "$cmd" in
   ls)
-    awk '{ printf "%s\t%s\n", $1, $2 }' "$db" \
+    [ ! -e "$spy/ls-fails" ] || exit 1
+    awk '!seen[$1]++ { printf "%s\t%s\n", $1, $2 }' "$db" \
       | jq -Rn '{sessions: [inputs | split("\t") | {session_id: .[0], label: .[1]}]}'
     ;;
   new)
     n=$(($(wc -l < "$db") + 1))
-    printf 'session:spy-%s %s live\n' "$n" "$2" >> "$db"
-    jq -nc --arg id "session:spy-$n" '{session_id: $id}'
+    printf 'session:spy-%s %s block:spy-%s shell live\n' "$n" "$last" "$n" >> "$db"
+    jq -nc --arg s "session:spy-$n" --arg b "block:spy-$n" \
+      '{session_id: $s, initial_windows: [{block_ids: [$b]}]}'
     ;;
   kill)
-    [ -n "$(state "$2")" ] || exit 3
-    awk -v id="$2" '$1 != id' "$db" > "$db.next" && mv "$db.next" "$db"
+    grep -q "^$last " "$db" || exit 3
+    awk -v s="$last" '$1 != s' "$db" > "$db.next" && mv "$db.next" "$db"
     ;;
   block)
-    # A session whose terminal exited has no block left to call.
-    [ "$(state "$(target "$@")")" = live ] || exit 3
-    for method; do :; done
-    case "$method" in
-      process) jq -nc --argjson pid "$PLECT_EFFECT_PID" '{child: {pid: $pid, name: "bash"}, last_exit: null}' ;;
-      size)    printf '%s\n' '{"columns":80,"rows":2}' ;;
+    case "$sub" in
+      ls)
+        awk -v s="$session" '$1 == s && $5 == "live" { printf "%s\t%s\n", $3, $4 }' "$db" \
+          | jq -Rn '{blocks: [inputs | split("\t") | {block_id: .[0], label: .[1]}]}'
+        ;;
+      rename)
+        awk -v b="$a1" -v l="$a2" '$3 == b { $4 = l } { print }' "$db" > "$db.next" && mv "$db.next" "$db"
+        ;;
+      call)
+        [ -n "$(row)" ] || exit 3
+        case "$last" in
+          process)
+            if [ -e "$spy/slow" ] && [ ! -e "$spy/slow.asked" ]; then
+              : > "$spy/slow.asked"
+              printf '%s\n' '{"last_exit":null}'
+            else
+              jq -nc --argjson pid "$PLECT_EFFECT_PID" '{child: {pid: $pid, name: "bash"}, last_exit: null}'
+            fi
+            ;;
+          size) printf '%s\n' '{"columns":80,"rows":2}' ;;
+        esac
+        ;;
     esac
     ;;
   capture)
-    [ "$(state "$(target "$@")")" = live ] || exit 3
+    [ -n "$(row)" ] || exit 3
     printf '%s\n' "scrolled-off line" "screen line 1" "screen line 2"
     ;;
 esac
