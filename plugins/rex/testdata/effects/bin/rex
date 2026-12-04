@@ -4,15 +4,16 @@
 # state" line per terminal block, to answer the way a real server would. A
 # block whose terminal exited is gone, as in Rex, though its session stays
 # while another block remains. A scenario seeds the state through the same
-# file; a rex-spy/ls-fails file makes listing fail, and a rex-spy/slow file
-# makes a new terminal report its process only on the second ask.
+# file, which every scenario that needs one overwrites; its "# ls-fails"
+# line makes listing fail, and "# slow" makes a new terminal report its
+# process only on the second ask.
 plect-effect-record rex "$@"
 spy="$HOME/rex-spy"
 db="$spy/blocks"
 mkdir -p "$spy"
 touch "$db"
 cmd=$1 sub=${2-}
-session= block= a1= a2= last=
+session='' block='' a1='' a2='' last=''
 shift
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -24,10 +25,11 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 row() { awk -v s="$session" -v b="$block" '$1 == s && $3 == b && $5 == "live"' "$db"; }
+flag() { grep -qx "# $1" "$db"; }
 case "$cmd" in
   ls)
-    [ ! -e "$spy/ls-fails" ] || exit 1
-    awk '!seen[$1]++ { printf "%s\t%s\n", $1, $2 }' "$db" \
+    ! flag ls-fails || exit 1
+    awk '$1 != "#" && !seen[$1]++ { printf "%s\t%s\n", $1, $2 }' "$db" \
       | jq -Rn '{sessions: [inputs | split("\t") | {session_id: .[0], label: .[1]}]}'
     ;;
   new)
@@ -53,8 +55,8 @@ case "$cmd" in
         [ -n "$(row)" ] || exit 3
         case "$last" in
           process)
-            if [ -e "$spy/slow" ] && [ ! -e "$spy/slow.asked" ]; then
-              : > "$spy/slow.asked"
+            if flag slow && [ ! -e "$PLECT_EFFECT_STATE/slow.asked" ]; then
+              : > "$PLECT_EFFECT_STATE/slow.asked"
               printf '%s\n' '{"last_exit":null}'
             else
               jq -nc --argjson pid "$PLECT_EFFECT_PID" '{child: {pid: $pid, name: "bash"}, last_exit: null}'
