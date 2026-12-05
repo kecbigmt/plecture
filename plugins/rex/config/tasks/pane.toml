@@ -49,17 +49,21 @@ if [ -n "$id" ]; then
     [ "$#" -le 1 ] || fail "more than one window of Rex session $id is labeled $session_name: $*"
     window=${1-}
   fi
-  set -- $(printf '%s\n' "$blocks" | jq -r --arg label "$block_label" --arg window "$window" \
-    '.blocks[] | select(.label == $label and ($window == "" or .window_id == $window)) | "\(.block_id) \(.window_id)"')
-  if [ "$#" -eq 2 ] && ready "$id" "$1"; then
-    block=$1
-    window=$2
-  elif [ -n "${group-}" ]; then
-    [ -z "$window" ] || rex window close -s "$id" "$window" >/dev/null || fail "failed to replace window $window"
-    window=
-  else
-    rex kill "$id" >/dev/null || fail "failed to replace Rex session $id"
-    id=
+  # In a group, only blocks of this session's own window are its own; another
+  # member's labeled block must never be taken over.
+  if [ -z "${group-}" ] || [ -n "$window" ]; then
+    set -- $(printf '%s\n' "$blocks" | jq -r --arg label "$block_label" --arg window "$window" \
+      '.blocks[] | select(.label == $label and ($window == "" or .window_id == $window)) | "\(.block_id) \(.window_id)"')
+    if [ "$#" -eq 2 ] && ready "$id" "$1"; then
+      block=$1
+      window=$2
+    elif [ -n "${group-}" ]; then
+      rex window close -s "$id" "$window" >/dev/null || fail "failed to replace window $window"
+      window=
+    else
+      rex kill "$id" >/dev/null || fail "failed to replace Rex session $id"
+      id=
+    fi
   fi
 fi
 if [ -z "$block" ]; then
