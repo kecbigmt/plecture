@@ -185,7 +185,8 @@ finished() {
 invocations() { grep -c '^--output-format ' "$STUB_ARGV" || true; }
 calls() { grep -c -- "$1" "$PLECT_CALLS" || true; }
 deliveries() { jq '.deliveries' "$box/batch.json" 2>/dev/null || echo 0; }
-last_argv() { mapfile -d '' "$1" < "$STUB_ARGV_NUL"; }
+argv=()
+last_argv() { mapfile -d '' argv < "$STUB_ARGV_NUL"; }
 
 check() {
   if eval "$2"; then
@@ -213,7 +214,7 @@ printf 'paragraph one\n\n' > "$STUB_REPLY_FILE"
 start_worker
 hand_over t1 user.emit "turn one"
 must 'finished 1' "turn one was never acknowledged"
-last_argv argv
+last_argv
 if [ "${#argv[@]}" -eq 8 ] &&
    [ "${argv[*]:0:7}" = "--output-format stream-json --model gemini-4-neon --effort high --dangerously-skip-permissions" ] &&
    [[ "${argv[7]}" == "-p=Consider and answer every numbered entry"*"turn one"* ]]; then
@@ -233,7 +234,7 @@ check "the first turn records the conversation it started" '[ "$(cat "$state_dir
 : > "$PLECT_CALLS"
 hand_over t2 user.emit "turn two"
 must 'finished 2' "turn two was never acknowledged"
-last_argv argv
+last_argv
 check "a later turn resumes that conversation and still names the model" \
   '[ "${argv[*]:0:9}" = "--output-format stream-json --model gemini-4-neon --effort high --dangerously-skip-permissions --conversation stub-conversation-1" ]'
 check "a later batch publishes under its own message id" 'extract_publish | grep -q -- "--meta message_id=selftest/worker-1/batch-2"'
@@ -252,7 +253,7 @@ export PLECT_AGY_EFFORT="" PLECT_AGY_PERMISSION_MODE="plan"
 start_worker
 hand_over m1 user.emit "plan turn"
 must 'finished 1' "a plan-mode turn was never acknowledged"
-last_argv argv
+last_argv
 check "permission_mode plan becomes --mode plan, and an empty effort adds no flag" \
   '[ "${argv[*]:0:6}" = "--output-format stream-json --model gemini-4-neon --mode plan" ] && [ "${#argv[@]}" -eq 7 ]'
 scenario no-mode
@@ -260,7 +261,7 @@ export PLECT_AGY_PERMISSION_MODE=""
 start_worker
 hand_over m2 user.emit "default turn"
 must 'finished 1' "a default-mode turn was never acknowledged"
-last_argv argv
+last_argv
 check "an empty permission_mode adds no flag" '[ "${#argv[@]}" -eq 5 ]'
 export PLECT_AGY_EFFORT="high" PLECT_AGY_PERMISSION_MODE="skip-permissions"
 
@@ -293,7 +294,7 @@ printf '%s' '--help {body}' > "$state_dir/message_envelope"
 hand_over e user.emit "the body" "https://example.test/x"
 start_worker
 must 'finished 1' "an enveloped batch was never acknowledged"
-last_argv argv
+last_argv
 check "message_envelope shapes each event, and a flag-like prompt stays inside -p=" \
   'grep -qF -- "--help the body" "$STUB_PROMPT_FILE" && [[ "${argv[-1]}" == -p=* ]]'
 
