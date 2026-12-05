@@ -3,7 +3,7 @@ call[0]: "rex" "ls" "--json"
 call[1]: "rex" "new" "acme/widget-1" "--cwd" "<workspace>" "--json"
 call[2]: "rex" "block" "rename" "-s" "session:spy-1" "block:spy-1" "plect-pane"
 call[3]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
-outputs: {"block_id":"block:spy-1","session_id":"session:spy-1","session_name":"acme/widget-1"}
+outputs: {"block_id":"block:spy-1","session_id":"session:spy-1","session_name":"acme/widget-1","window_id":"window:spy-1"}
 
 == pane:fresh / health.alive
 call[0]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
@@ -31,10 +31,10 @@ cleaned
 == pane:waits-until-the-new-terminal-reports-its-process / setup
 call[0]: "rex" "ls" "--json"
 call[1]: "rex" "new" "acme/widget-1" "--cwd" "<workspace>" "--json"
-call[2]: "rex" "block" "rename" "-s" "session:spy-2" "block:spy-2" "plect-pane"
-call[3]: "rex" "block" "call" "-s" "session:spy-2" "-b" "block:spy-2" "process"
-call[4]: "rex" "block" "call" "-s" "session:spy-2" "-b" "block:spy-2" "process"
-outputs: {"block_id":"block:spy-2","session_id":"session:spy-2","session_name":"acme/widget-1"}
+call[2]: "rex" "block" "rename" "-s" "session:spy-1" "block:spy-1" "plect-pane"
+call[3]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+call[4]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+outputs: {"block_id":"block:spy-1","session_id":"session:spy-1","session_name":"acme/widget-1","window_id":"window:spy-1"}
 
 == pane:a-failed-listing-creates-nothing / setup
 call[0]: "rex" "ls" "--json"
@@ -45,16 +45,16 @@ call[0]: "rex" "ls" "--json"
 call[1]: "rex" "block" "ls" "-s" "session:spy-1" "--json"
 call[2]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
 call[3]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
-outputs: {"block_id":"block:spy-1","session_id":"session:spy-1","session_name":"acme/widget-1"}
+outputs: {"block_id":"block:spy-1","session_id":"session:spy-1","session_name":"acme/widget-1","window_id":"window:spy-1"}
 
 == pane:replaces-a-session-whose-labeled-block-exited / setup
 call[0]: "rex" "ls" "--json"
 call[1]: "rex" "block" "ls" "-s" "session:spy-1" "--json"
 call[2]: "rex" "kill" "session:spy-1"
 call[3]: "rex" "new" "acme/widget-1" "--cwd" "<workspace>" "--json"
-call[4]: "rex" "block" "rename" "-s" "session:spy-1" "block:spy-1" "plect-pane"
-call[5]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
-outputs: {"block_id":"block:spy-1","session_id":"session:spy-1","session_name":"acme/widget-1"}
+call[4]: "rex" "block" "rename" "-s" "session:spy-3" "block:spy-3" "plect-pane"
+call[5]: "rex" "block" "call" "-s" "session:spy-3" "-b" "block:spy-3" "process"
+outputs: {"block_id":"block:spy-3","session_id":"session:spy-3","session_name":"acme/widget-1","window_id":"window:spy-3"}
 
 == pane:refuses-a-label-two-sessions-share / setup
 call[0]: "rex" "ls" "--json"
@@ -65,7 +65,70 @@ call[0]: "rex" "ls" "--json"
 call[1]: "rex" "new" "acme/widget-1" "--cwd" "<workspace>" "--json"
 call[2]: "rex" "block" "rename" "-s" "session:spy-2" "block:spy-2" "plect-pane"
 call[3]: "rex" "block" "call" "-s" "session:spy-2" "-b" "block:spy-2" "process"
-outputs: {"block_id":"block:spy-2","session_id":"session:spy-2","session_name":"acme/widget-1"}
+outputs: {"block_id":"block:spy-2","session_id":"session:spy-2","session_name":"acme/widget-1","window_id":"window:spy-2"}
+
+== pane:grouped-creates-the-group-session-with-its-window / setup
+call[0]: "rex" "ls" "--json"
+call[1]: "rex" "new" "acme" "--window" "acme/widget-1" "--cwd" "<workspace>" "--json"
+call[2]: "rex" "block" "rename" "-s" "session:spy-1" "block:spy-1" "plect-pane"
+call[3]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+outputs: {"block_id":"block:spy-1","group":"acme","session_id":"session:spy-1","session_name":"acme/widget-1","window_id":"window:spy-1"}
+
+== pane:grouped-creates-the-group-session-with-its-window / health.alive
+call[0]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+alive
+
+== pane:grouped-creates-the-group-session-with-its-window / health.activity
+call[0]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "size"
+call[1]: "rex" "capture" "-s" "session:spy-1" "-b" "block:spy-1"
+call[2]: "date" "-u" "+%Y-%m-%dT%H:%M:%SZ"
+activity: fingerprint="23540779327" silence_expected=false
+
+== pane:grouped-creates-the-group-session-with-its-window / terminal.capture
+call[0]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "size"
+call[1]: "rex" "capture" "-s" "session:spy-1" "-b" "block:spy-1"
+captured: "screen line 1\nscreen line 2\n"
+
+== pane:grouped-creates-the-group-session-with-its-window / terminal.pid
+call[0]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
+pid: "<pid>\n"
+
+== pane:grouped-creates-the-group-session-with-its-window / cleanup
+call[0]: "rex" "window" "close" "-s" "session:spy-1" "window:spy-1"
+cleaned
+
+== pane:grouped-adds-a-window-without-focus-to-an-existing-group / setup
+call[0]: "rex" "ls" "--json"
+call[1]: "rex" "block" "ls" "-s" "session:spy-1" "--json"
+call[2]: "rex" "window" "ls" "-s" "session:spy-1" "--json"
+call[3]: "rex" "window" "new" "-s" "session:spy-1" "acme/widget-1" "--cwd" "<workspace>" "--focus=false" "--json"
+call[4]: "rex" "block" "rename" "-s" "session:spy-1" "block:spy-2" "plect-pane"
+call[5]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-2" "process"
+outputs: {"block_id":"block:spy-2","group":"acme","session_id":"session:spy-1","session_name":"acme/widget-1","window_id":"window:spy-2"}
+
+== pane:grouped-reuses-its-own-window / setup
+call[0]: "rex" "ls" "--json"
+call[1]: "rex" "block" "ls" "-s" "session:spy-1" "--json"
+call[2]: "rex" "window" "ls" "-s" "session:spy-1" "--json"
+call[3]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-2" "process"
+call[4]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-2" "process"
+outputs: {"block_id":"block:spy-2","group":"acme","session_id":"session:spy-1","session_name":"acme/widget-1","window_id":"window:spy-2"}
+
+== pane:grouped-replaces-its-window-whose-terminal-exited / setup
+call[0]: "rex" "ls" "--json"
+call[1]: "rex" "block" "ls" "-s" "session:spy-1" "--json"
+call[2]: "rex" "window" "ls" "-s" "session:spy-1" "--json"
+call[3]: "rex" "window" "close" "-s" "session:spy-1" "window:spy-2"
+call[4]: "rex" "window" "new" "-s" "session:spy-1" "acme/widget-1" "--cwd" "<workspace>" "--focus=false" "--json"
+call[5]: "rex" "block" "rename" "-s" "session:spy-1" "block:spy-4" "plect-pane"
+call[6]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-4" "process"
+outputs: {"block_id":"block:spy-4","group":"acme","session_id":"session:spy-1","session_name":"acme/widget-1","window_id":"window:spy-4"}
+
+== pane:grouped-refuses-two-windows-sharing-its-label / setup
+call[0]: "rex" "ls" "--json"
+call[1]: "rex" "block" "ls" "-s" "session:spy-1" "--json"
+call[2]: "rex" "window" "ls" "-s" "session:spy-1" "--json"
+declined: task "pane" setup: exit status 1
 
 == pane:an-exited-block-is-not-alive-while-a-persons-tab-remains / health.alive
 call[0]: "rex" "block" "call" "-s" "session:spy-1" "-b" "block:spy-1" "process"
@@ -94,4 +157,8 @@ sent
 
 == pane:cleanup-tolerates-a-session-already-gone / cleanup
 call[0]: "rex" "kill" "session:spy-1"
+cleaned
+
+== pane:grouped-cleanup-closes-only-its-window / cleanup
+call[0]: "rex" "window" "close" "-s" "session:spy-1" "window:spy-2"
 cleaned
