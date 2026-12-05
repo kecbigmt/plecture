@@ -27,7 +27,7 @@ while [ "$#" -gt 0 ]; do
 done
 row() { awk -v s="$session" -v b="$block" '$1 == s && $5 == b && $7 == "live"' "$db"; }
 flag() { grep -qx "# $1" "$db"; }
-# A "# seen spy-N" line keeps ids unique after the blocks that used them go.
+# "# seen" lines keep ids unique after the blocks that used them go.
 next_id() {
   n=$(awk '{ for (i = 1; i <= NF; i++) if (split($i, p, "spy-") == 2 && p[2] + 0 > m) m = p[2] + 0 } END { print m + 1 }' "$db")
   echo "# seen spy-$n" >> "$db"
@@ -47,7 +47,7 @@ case "$cmd" in
     ;;
   kill)
     grep -q "^$last " "$db" || exit 3
-    awk -v s="$last" '$1 != s' "$db" > "$db.next" && mv "$db.next" "$db"
+    awk -v s="$last" '$1 == s { print "# seen", $5; next } { print }' "$db" > "$db.next" && mv "$db.next" "$db"
     ;;
   window)
     case "$sub" in
@@ -62,7 +62,7 @@ case "$cmd" in
         jq -nc --arg w "window:spy-$n" --arg b "block:spy-$n" '{window_id: $w, block_ids: [$b]}'
         ;;
       close)
-        awk -v w="$last" '$3 != w' "$db" > "$db.next" && mv "$db.next" "$db"
+        awk -v w="$last" '$3 == w { print "# seen", $5; next } { print }' "$db" > "$db.next" && mv "$db.next" "$db"
         ;;
     esac
     ;;
