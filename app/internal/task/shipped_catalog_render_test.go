@@ -300,9 +300,6 @@ func TestShippedCatalog_ModelEffortInputsRejectShellMetacharacters(t *testing.T)
 	}
 }
 
-// agy runs a turn on whatever model the signed-in user last saved unless the
-// invocation names one, so a workflow that omits model must not load; the
-// runtime serves more than one vendor, so the schema must not pick one.
 func TestShippedCatalog_AgyRuntimeRequiresAModelOfAnyVendor(t *testing.T) {
 	tasks, _ := loadShippedCatalogTasks(t)
 	def, ok := tasks["official.agy.headless_runtime"]
@@ -346,8 +343,6 @@ func TestShippedCatalog_LaunchEnvRejectsQuoteBreakout(t *testing.T) {
 			continue
 		}
 		checked++
-		// A schema may require model, and the quote must be the only reason
-		// a value is rejected.
 		if _, ok := props["model"]; ok {
 			breakout["model"], benign["model"] = "fable", "fable"
 		} else {
