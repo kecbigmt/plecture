@@ -2,70 +2,117 @@
 kind  = "effect"
 scope = "run"
 
-# Rex labels are not unique, so the label only finds the session once; every
-# later action targets the session and block ids, because without a block Rex
-# picks whichever block a person focused last. The block's own label lets a
-# later setup find it among a person's blocks. A session whose labeled block
-# is gone is replaced: Rex keeps a session while any block remains.
+# Rex labels are not unique, so a label only finds a session or window once;
+# every later action targets the session and block ids, because without a
+# block Rex picks whichever block a person focused last. Without a group the
+# terminal gets a Rex session of its own; with one it gets a window, labeled
+# with the session name, in the Rex session labeled with the group, created
+# without focus so a client watching another tab stays there. A terminal that
+# is gone or has exited is replaced, not reused.
 [pane.setup]
 type   = "shell"
 script = '''
 block_label=plect-pane
+fail() { echo "$*" >&2; exit 1; }
 # The process is reported a moment after the terminal exists, and consumers
 # ask for its pid as soon as setup returns.
 ready() {
   rex block call -s "$1" -b "$2" process 2>/dev/null \
     | jq -e '.last_exit == null and .child.pid != null' >/dev/null
 }
-sessions=$(rex ls --json) || { echo "failed to list Rex sessions" >&2; exit 1; }
-ids=$(printf '%s\n' "$sessions" | jq -r --arg label "$session_name" '.sessions[] | select(.label == $label) | .session_id') \
-  || { echo "failed to read the Rex session list" >&2; exit 1; }
-set -- $ids
-if [ "$#" -gt 1 ]; then
-  echo "more than one Rex session is labeled $session_name: $*" >&2
-  exit 1
+container=$session_name
+if [ -n "${group-}" ]; then
+  container=$group
+  # Two setups in one group would otherwise each create the group's session.
+  lock="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/plect-rex-pane-$(printf '%s' "$group" | cksum | tr -d ' \t').lock"
+  n=0
+  until mkdir "$lock" 2>/dev/null; do
+    n=$((n + 1))
+    [ "$n" -lt 100 ] || fail "timed out waiting for $lock; remove it if no setup is running"
+    sleep 0.1
+  done
+  trap 'rmdir "$lock"' EXIT
 fi
+sessions=$(rex ls --json) || fail "failed to list Rex sessions"
+ids=$(printf '%s\n' "$sessions" | jq -r --arg label "$container" '.sessions[] | select(.label == $label) | .session_id') \
+  || fail "failed to read the Rex session list"
+set -- $ids
+[ "$#" -le 1 ] || fail "more than one Rex session is labeled $container: $*"
 id=${1-}
+window=
 block=
 if [ -n "$id" ]; then
-  blocks=$(rex block ls -s "$id" --json) || { echo "failed to list blocks of Rex session $id" >&2; exit 1; }
-  set -- $(printf '%s\n' "$blocks" | jq -r --arg label "$block_label" '.blocks[] | select(.label == $label) | .block_id')
-  if [ "$#" -eq 1 ] && ready "$id" "$1"; then
+  blocks=$(rex block ls -s "$id" --json) || fail "failed to list blocks of Rex session $id"
+  if [ -n "${group-}" ]; then
+    windows=$(rex window ls -s "$id" --json) || fail "failed to list windows of Rex session $id"
+    set -- $(printf '%s\n' "$windows" | jq -r --arg label "$session_name" '.windows[] | select(.label == $label) | .window_id')
+    [ "$#" -le 1 ] || fail "more than one window of Rex session $id is labeled $session_name: $*"
+    window=${1-}
+  fi
+  set -- $(printf '%s\n' "$blocks" | jq -r --arg label "$block_label" --arg window "$window" \
+    '.blocks[] | select(.label == $label and ($window == "" or .window_id == $window)) | "\(.block_id) \(.window_id)"')
+  if [ "$#" -eq 2 ] && ready "$id" "$1"; then
     block=$1
+    window=$2
+  elif [ -n "${group-}" ]; then
+    [ -z "$window" ] || rex window close -s "$id" "$window" >/dev/null || fail "failed to replace window $window"
+    window=
   else
-    rex kill "$id" >/dev/null || { echo "failed to replace Rex session $id" >&2; exit 1; }
+    rex kill "$id" >/dev/null || fail "failed to replace Rex session $id"
     id=
   fi
 fi
-if [ -z "$id" ]; then
-  created=$(rex new "$session_name" --cwd "$PWD" --json) \
-    || { echo "failed to create Rex session $session_name" >&2; exit 1; }
-  id=$(printf '%s\n' "$created" | jq -er '.session_id') \
-    && block=$(printf '%s\n' "$created" | jq -er '.initial_windows[0].block_ids[0]') \
-    || { echo "Rex did not report the new session's terminal" >&2; exit 1; }
-  rex block rename -s "$id" "$block" "$block_label" >/dev/null \
-    || { echo "failed to label the terminal of Rex session $id" >&2; exit 1; }
+if [ -z "$block" ]; then
+  if [ -z "$id" ]; then
+    if [ -n "${group-}" ]; then
+      created=$(rex new "$container" --window "$session_name" --cwd "$PWD" --json)
+    else
+      created=$(rex new "$container" --cwd "$PWD" --json)
+    fi || fail "failed to create Rex session $container"
+    id=$(printf '%s\n' "$created" | jq -er '.session_id') \
+      && window=$(printf '%s\n' "$created" | jq -er '.initial_windows[0].window_id') \
+      && block=$(printf '%s\n' "$created" | jq -er '.initial_windows[0].block_ids[0]') \
+      || fail "Rex did not report the new session's terminal"
+  else
+    created=$(rex window new -s "$id" "$session_name" --cwd "$PWD" --focus=false --json) \
+      || fail "failed to add a window to Rex session $id"
+    window=$(printf '%s\n' "$created" | jq -er '.window_id') \
+      && block=$(printf '%s\n' "$created" | jq -er '.block_ids[0]') \
+      || fail "Rex did not report the new window's terminal"
+  fi
+  rex block rename -s "$id" "$block" "$block_label" >/dev/null || fail "failed to label the terminal in Rex session $id"
 fi
 n=0
 until ready "$id" "$block"; do
   n=$((n + 1))
-  [ "$n" -lt 50 ] || { echo "Rex session $session_name has no running terminal" >&2; exit 1; }
+  [ "$n" -lt 50 ] || fail "Rex session $container has no running terminal"
   sleep 0.1
 done
-jq -nc --arg name "$session_name" --arg id "$id" --arg block "$block" \
-  '{session_name:$name, session_id:$id, block_id:$block}'
+jq -nc --arg name "$session_name" --arg id "$id" --arg window "$window" --arg block "$block" --arg group "${group-}" \
+  '{session_name:$name, session_id:$id, window_id:$window, block_id:$block} + (if $group == "" then {} else {group:$group} end)'
 '''
 
 [pane.setup.bind]
 session_name = { from = "session.name" }
+group        = { from = "inputs.group", optional = true }
 
-# Ending the session also ends any tab or split a person opened in it.
+# A grouped terminal closes only its own window, so the group's other members
+# keep running. An ungrouped one ends its session, including any tab or split a
+# person opened in it.
 [pane.cleanup]
 type   = "shell"
-script = 'rex kill "$session_id" >/dev/null 2>&1 || true'
+script = '''
+if [ -n "${group-}" ]; then
+  rex window close -s "$session_id" "$window_id" >/dev/null 2>&1 || true
+else
+  rex kill "$session_id" >/dev/null 2>&1 || true
+fi
+'''
 
 [pane.cleanup.bind]
 session_id = { from = "self.outputs.session_id" }
+window_id  = { from = "self.outputs.window_id", optional = true }
+group      = { from = "self.outputs.group", optional = true }
 
 # The agent's block is the liveness signal, not the session, which outlives
 # it while a person's tab remains. An exited block is gone, so the call fails.
@@ -158,11 +205,20 @@ script = '''rex block call -s "$session_id" -b "$block_id" process | jq -er '.ch
 session_id = { from = "self.outputs.session_id" }
 block_id   = { from = "self.outputs.block_id" }
 
+[pane.inputs_schema]
+type                 = "object"
+additionalProperties = false
+
+[pane.inputs_schema.properties]
+group = { type = "string", minLength = 1 }
+
 [pane.outputs_schema]
 type     = "object"
-required = ["session_name", "session_id", "block_id"]
+required = ["session_name", "session_id", "window_id", "block_id"]
 
 [pane.outputs_schema.properties]
 session_name = { type = "string" }
 session_id   = { type = "string" }
+window_id    = { type = "string" }
 block_id     = { type = "string" }
+group        = { type = "string" }
