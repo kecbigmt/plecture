@@ -2,8 +2,9 @@
 # record is regenerated. The stand-ins under bin/ answer for the Rex CLI and
 # pin the clock, so the recorded pane fingerprint is reproducible. A seeded
 # rex-spy/blocks file is the Rex server's state before the run, one
-# "session-id session-label block-id block-label state" line per block. The
-# sandbox home outlives a scenario, so every scenario seeds the file.
+# "session-id session-label window-id window-label block-id block-label state"
+# line per block. The sandbox home outlives a scenario, so every scenario
+# seeds the file.
 
 [[pane]]
 name  = "fresh"
@@ -22,45 +23,80 @@ files = [{ path = "rex-spy/blocks", content = "# ls-fails\n" }]
 [[pane]]
 name  = "reuses-the-labeled-block-among-a-persons-blocks"
 hooks = ["setup"]
-files = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 block:spy-1 plect-pane live\nsession:spy-1 acme/widget-1 block:spy-2 shell live\n" }]
+files = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 window:spy-1 acme/widget-1 block:spy-1 plect-pane live\nsession:spy-1 acme/widget-1 window:spy-1 acme/widget-1 block:spy-2 shell live\n" }]
 
 [[pane]]
 name  = "replaces-a-session-whose-labeled-block-exited"
 hooks = ["setup"]
-files = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 block:spy-1 plect-pane exited\nsession:spy-1 acme/widget-1 block:spy-2 shell live\n" }]
+files = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 window:spy-1 acme/widget-1 block:spy-1 plect-pane exited\nsession:spy-1 acme/widget-1 window:spy-1 acme/widget-1 block:spy-2 shell live\n" }]
 
 [[pane]]
 name  = "refuses-a-label-two-sessions-share"
 hooks = ["setup"]
-files = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 block:spy-1 plect-pane live\nsession:spy-2 acme/widget-1 block:spy-2 plect-pane live\n" }]
+files = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 window:spy-1 acme/widget-1 block:spy-1 plect-pane live\nsession:spy-2 acme/widget-1 window:spy-2 acme/widget-1 block:spy-2 plect-pane live\n" }]
 
 [[pane]]
 name  = "ignores-a-session-the-label-only-prefixes"
 hooks = ["setup"]
-files = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-10 block:spy-1 plect-pane live\n" }]
+files = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-10 window:spy-1 acme/widget-10 block:spy-1 plect-pane live\n" }]
+
+[[pane]]
+name   = "grouped-creates-the-group-session-with-its-window"
+inputs = { group = "acme" }
+files  = [{ path = "rex-spy/blocks", content = "" }]
+
+[[pane]]
+name   = "grouped-adds-a-window-without-focus-to-an-existing-group"
+hooks  = ["setup"]
+inputs = { group = "acme" }
+files  = [{ path = "rex-spy/blocks", content = "session:spy-1 acme window:spy-1 acme/_orchestrator block:spy-1 plect-pane live\n" }]
+
+[[pane]]
+name   = "grouped-reuses-its-own-window"
+hooks  = ["setup"]
+inputs = { group = "acme" }
+files  = [{ path = "rex-spy/blocks", content = "session:spy-1 acme window:spy-1 acme/_orchestrator block:spy-1 plect-pane live\nsession:spy-1 acme window:spy-2 acme/widget-1 block:spy-2 plect-pane live\n" }]
+
+[[pane]]
+name   = "grouped-replaces-its-window-whose-terminal-exited"
+hooks  = ["setup"]
+inputs = { group = "acme" }
+files  = [{ path = "rex-spy/blocks", content = "session:spy-1 acme window:spy-1 acme/_orchestrator block:spy-1 plect-pane live\nsession:spy-1 acme window:spy-2 acme/widget-1 block:spy-2 plect-pane exited\nsession:spy-1 acme window:spy-2 acme/widget-1 block:spy-3 shell live\n" }]
+
+[[pane]]
+name   = "grouped-refuses-two-windows-sharing-its-label"
+hooks  = ["setup"]
+inputs = { group = "acme" }
+files  = [{ path = "rex-spy/blocks", content = "session:spy-1 acme window:spy-1 acme/widget-1 block:spy-1 plect-pane live\nsession:spy-1 acme window:spy-2 acme/widget-1 block:spy-2 plect-pane live\n" }]
 
 [[pane]]
 name  = "an-exited-block-is-not-alive-while-a-persons-tab-remains"
 hooks = ["health.alive"]
-self  = { session_name = "acme/widget-1", session_id = "session:spy-1", block_id = "block:spy-1" }
-files = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 block:spy-1 plect-pane exited\nsession:spy-1 acme/widget-1 block:spy-2 shell live\n" }]
+self  = { session_name = "acme/widget-1", session_id = "session:spy-1", window_id = "window:spy-1", block_id = "block:spy-1" }
+files = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 window:spy-1 acme/widget-1 block:spy-1 plect-pane exited\nsession:spy-1 acme/widget-1 window:spy-2 shell block:spy-2 shell live\n" }]
 
 [[pane]]
 name     = "send-text-is-literal"
 hooks    = ["terminal.send_text"]
-self     = { session_name = "acme/widget-1", session_id = "session:spy-1", block_id = "block:spy-1" }
-files    = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 block:spy-1 plect-pane live\n" }]
+self     = { session_name = "acme/widget-1", session_id = "session:spy-1", window_id = "window:spy-1", block_id = "block:spy-1" }
+files    = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 window:spy-1 acme/widget-1 block:spy-1 plect-pane live\n" }]
 operands = ["-n Enter", "two words"]
 
 [[pane]]
 name     = "send-keys-rewrites-tmux-tokens"
 hooks    = ["terminal.send_keys"]
-self     = { session_name = "acme/widget-1", session_id = "session:spy-1", block_id = "block:spy-1" }
-files    = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 block:spy-1 plect-pane live\n" }]
+self     = { session_name = "acme/widget-1", session_id = "session:spy-1", window_id = "window:spy-1", block_id = "block:spy-1" }
+files    = [{ path = "rex-spy/blocks", content = "session:spy-1 acme/widget-1 window:spy-1 acme/widget-1 block:spy-1 plect-pane live\n" }]
 operands = ["Enter", "C-c", "M-x", "C-M-a", "S-Left", "BSpace", "BTab", "PPage", "NPage", "DC", "IC", "Escape", "-"]
 
 [[pane]]
 name  = "cleanup-tolerates-a-session-already-gone"
 hooks = ["cleanup"]
+self  = { session_name = "acme/widget-1", session_id = "session:spy-1", window_id = "window:spy-1", block_id = "block:spy-1" }
 files = [{ path = "rex-spy/blocks", content = "" }]
-self  = { session_name = "acme/widget-1", session_id = "session:spy-1", block_id = "block:spy-1" }
+
+[[pane]]
+name  = "grouped-cleanup-closes-only-its-window"
+hooks = ["cleanup"]
+self  = { session_name = "acme/widget-1", session_id = "session:spy-1", window_id = "window:spy-2", block_id = "block:spy-2", group = "acme" }
+files = [{ path = "rex-spy/blocks", content = "session:spy-1 acme window:spy-1 acme/_orchestrator block:spy-1 plect-pane live\nsession:spy-1 acme window:spy-2 acme/widget-1 block:spy-2 plect-pane live\n" }]

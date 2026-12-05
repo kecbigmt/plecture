@@ -1,31 +1,38 @@
 #!/usr/bin/env sh
 # Stands in for the Rex CLI: records what it was asked to do and keeps just
-# enough server state, one "session-id session-label block-id block-label
-# state" line per terminal block, to answer the way a real server would. A
-# block whose terminal exited is gone, as in Rex, though its session stays
-# while another block remains. A scenario seeds the state through the same
-# file, which every scenario that needs one overwrites; its "# ls-fails"
-# line makes listing fail, and "# slow" makes a new terminal report its
-# process only on the second ask.
+# enough server state, one "session-id session-label window-id window-label
+# block-id block-label state" line per terminal block, to answer the way a
+# real server would. A block whose terminal exited is gone, as in Rex, though
+# its session stays while another block remains. A scenario seeds the state
+# through the same file, which every scenario that needs one overwrites; its
+# "# ls-fails" line makes listing fail, and "# slow" makes a new terminal
+# report its process only on the second ask.
 plect-effect-record rex "$@"
 spy="$HOME/rex-spy"
 db="$spy/blocks"
 mkdir -p "$spy"
 touch "$db"
 cmd=$1 sub=${2-}
-session='' block='' a1='' a2='' last=''
+session='' block='' wlabel='' a1='' a2='' last=''
 shift
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -s) session=$2; shift 2 ;;
     -b) block=$2; shift 2 ;;
-    --json|--) shift ;;
+    --window) wlabel=$2; shift 2 ;;
     --cwd) shift 2 ;;
+    --json|--|--focus=false) shift ;;
     *) a1=$a2; a2=$1; last=$1; shift ;;
   esac
 done
-row() { awk -v s="$session" -v b="$block" '$1 == s && $3 == b && $5 == "live"' "$db"; }
+row() { awk -v s="$session" -v b="$block" '$1 == s && $5 == b && $7 == "live"' "$db"; }
 flag() { grep -qx "# $1" "$db"; }
+# "# seen" lines keep ids unique after the blocks that used them go.
+next_id() {
+  n=$(awk '{ for (i = 1; i <= NF; i++) if (split($i, p, "spy-") == 2 && p[2] + 0 > m) m = p[2] + 0 } END { print m + 1 }' "$db")
+  echo "# seen spy-$n" >> "$db"
+  echo "$n"
+}
 case "$cmd" in
   ls)
     ! flag ls-fails || exit 1
@@ -33,23 +40,40 @@ case "$cmd" in
       | jq -Rn '{sessions: [inputs | split("\t") | {session_id: .[0], label: .[1]}]}'
     ;;
   new)
-    n=$(($(wc -l < "$db") + 1))
-    printf 'session:spy-%s %s block:spy-%s shell live\n' "$n" "$last" "$n" >> "$db"
-    jq -nc --arg s "session:spy-$n" --arg b "block:spy-$n" \
-      '{session_id: $s, initial_windows: [{block_ids: [$b]}]}'
+    n=$(next_id)
+    printf 'session:spy-%s %s window:spy-%s %s block:spy-%s shell live\n' "$n" "$last" "$n" "${wlabel:-$last}" "$n" >> "$db"
+    jq -nc --arg s "session:spy-$n" --arg w "window:spy-$n" --arg b "block:spy-$n" \
+      '{session_id: $s, initial_windows: [{window_id: $w, block_ids: [$b]}]}'
     ;;
   kill)
     grep -q "^$last " "$db" || exit 3
-    awk -v s="$last" '$1 != s' "$db" > "$db.next" && mv "$db.next" "$db"
+    awk -v s="$last" '$1 == s { print "# seen", $5; next } { print }' "$db" > "$db.next" && mv "$db.next" "$db"
+    ;;
+  window)
+    case "$sub" in
+      ls)
+        awk -v s="$session" '$1 == s && $7 == "live" && !seen[$3]++ { printf "%s\t%s\n", $3, $4 }' "$db" \
+          | jq -Rn '{windows: [inputs | split("\t") | {window_id: .[0], label: .[1]}]}'
+        ;;
+      new)
+        n=$(next_id)
+        label=$(awk -v s="$session" '$1 == s { print $2; exit }' "$db")
+        printf '%s %s window:spy-%s %s block:spy-%s shell live\n' "$session" "$label" "$n" "$last" "$n" >> "$db"
+        jq -nc --arg w "window:spy-$n" --arg b "block:spy-$n" '{window_id: $w, block_ids: [$b]}'
+        ;;
+      close)
+        awk -v w="$last" '$3 == w { print "# seen", $5; next } { print }' "$db" > "$db.next" && mv "$db.next" "$db"
+        ;;
+    esac
     ;;
   block)
     case "$sub" in
       ls)
-        awk -v s="$session" '$1 == s && $5 == "live" { printf "%s\t%s\n", $3, $4 }' "$db" \
-          | jq -Rn '{blocks: [inputs | split("\t") | {block_id: .[0], label: .[1]}]}'
+        awk -v s="$session" '$1 == s && $7 == "live" { printf "%s\t%s\t%s\n", $5, $6, $3 }' "$db" \
+          | jq -Rn '{blocks: [inputs | split("\t") | {block_id: .[0], label: .[1], window_id: .[2]}]}'
         ;;
       rename)
-        awk -v b="$a1" -v l="$a2" '$3 == b { $4 = l } { print }' "$db" > "$db.next" && mv "$db.next" "$db"
+        awk -v b="$a1" -v l="$a2" '$5 == b { $6 = l } { print }' "$db" > "$db.next" && mv "$db.next" "$db"
         ;;
       call)
         [ -n "$(row)" ] || exit 3

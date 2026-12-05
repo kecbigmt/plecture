@@ -36,6 +36,29 @@ for its pane node.
   - `cleanup` ends the whole session, including any tab or split a person
     opened in it.
 
+## Grouping sessions as tabs
+
+Unset, the optional `group` input gives every plect session a Rex session of
+its own, labeled with the plect session's name. Set, the effect puts the
+terminal in a window (tab) labeled with the plect session's name, inside the
+Rex session labeled with `group`, creating that Rex session for the first
+member. Related sessions, such as a coordinator and the workers it starts,
+then show up as tabs of one Rex session:
+
+```toml
+[[my_workflow.nodes]]
+id     = "pane"
+uses   = "official.rex.pane"
+inputs = { group = { expr = "session.name.split('/')[0]" } }
+```
+
+A new window does not take focus, so a client watching another tab stays on
+it. Setup holds a lock per group while it looks for and creates the group's
+Rex session, since two concurrent setups would otherwise each create one.
+Cleanup closes only the member's own window, and the group's Rex session
+stays (empty, if it was the last member) for the next one. The effect
+outputs `group` and `window_id` alongside `session_id` and `block_id`.
+
 No executables: every action is inline shell in `pane.toml`, so this plugin
 ships config only. It needs `rex` and `jq` on `PATH`.
 
