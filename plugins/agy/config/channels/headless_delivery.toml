@@ -1,0 +1,5 @@
+# The id differs from the runtime's because one plugin has one definition id
+# namespace across every kind.
+[headless_delivery]
+kind = "channel"
+type = "inbox"

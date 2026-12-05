@@ -300,6 +300,31 @@ func TestShippedCatalog_ModelEffortInputsRejectShellMetacharacters(t *testing.T)
 	}
 }
 
+// agy runs a turn on whatever model the signed-in user last saved unless the
+// invocation names one, so a workflow that omits model must not load; the
+// runtime serves more than one vendor, so the schema must not pick one.
+func TestShippedCatalog_AgyRuntimeRequiresAModelOfAnyVendor(t *testing.T) {
+	tasks, _ := loadShippedCatalogTasks(t)
+	def, ok := tasks["official.agy.headless_runtime"]
+	if !ok {
+		t.Fatal("shipped catalog does not declare official.agy.headless_runtime")
+	}
+	schema, err := lang.CompileSchema(def.InputsSchema, def.ResolvedInputsSchemaPath(), "test:agy")
+	if err != nil {
+		t.Fatalf("CompileSchema: %v", err)
+	}
+	for _, inputs := range []map[string]any{{}, {"effort": "high"}, {"model": ""}} {
+		if err := schema.Validate(toJSONShape(inputs)); err == nil {
+			t.Errorf("inputs_schema accepted %v, which names no model", inputs)
+		}
+	}
+	for _, model := range []string{"gemini-4-neon", "gemini-4-neon-low", "claude-sonnet-5-5-low"} {
+		if err := schema.Validate(toJSONShape(map[string]any{"model": model})); err != nil {
+			t.Errorf("inputs_schema rejected model %q: %v", model, err)
+		}
+	}
+}
+
 // TestShippedCatalog_LaunchEnvRejectsQuoteBreakout: launch_env crosses the
 // same splice point model/effort do — the setup script assigns it inside a
 // single-quoted literal — so a value carrying a single quote must be rejected
@@ -321,6 +346,14 @@ func TestShippedCatalog_LaunchEnvRejectsQuoteBreakout(t *testing.T) {
 			continue
 		}
 		checked++
+		// A schema may require model, and the quote must be the only reason
+		// a value is rejected.
+		if _, ok := props["model"]; ok {
+			breakout["model"], benign["model"] = "fable", "fable"
+		} else {
+			delete(breakout, "model")
+			delete(benign, "model")
+		}
 		schema, err := lang.CompileSchema(def.InputsSchema, def.ResolvedInputsSchemaPath(), "test:"+id)
 		if err != nil {
 			t.Fatalf("task %q: CompileSchema: %v", id, err)
