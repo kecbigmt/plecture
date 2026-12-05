@@ -1,0 +1,12 @@
+schema_version = 3
+version = "0.1.0"
+plect_min_version = "0.0.0"
+description = "Headless Antigravity CLI (agy) runtime: one agy -p turn per session-inbox batch, resumed by conversation id."
+
+[[executables]]
+name = "agy-agent-activity"
+path = "scripts/agy-agent-activity"
+
+[[executables]]
+name = "agy-headless-worker"
+path = "scripts/agy-headless-worker"

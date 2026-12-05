@@ -95,6 +95,7 @@ func TestShippedCatalog_LoadsAndCompiles(t *testing.T) {
 		"official.codex.codex",
 		"official.codex.codex_initial_prompt",
 		"official.codex.exec_runtime",
+		"official.agy.headless_runtime",
 		"official.github.gh_guard",
 		"official.slack.slack_thread",
 	} {
@@ -118,6 +119,7 @@ func TestShippedCatalog_LoadsAndCompiles(t *testing.T) {
 		"official.codex.terminal_submit",
 		"official.claude.delivery",
 		"official.codex.exec_delivery",
+		"official.agy.headless_delivery",
 		"official.slack.slack",
 	} {
 		if _, ok := channels[address]; !ok {

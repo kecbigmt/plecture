@@ -1,0 +1,9 @@
+#!/usr/bin/env sh
+# The identity token holds a start time that differs on every run, so the
+# verify call is recorded without it.
+if [ "$1 $2" = "process verify" ]; then
+  plect-effect-record plect process verify
+  [ "${PLECT_EFFECT_PROCESS_VERIFY:-always}" = never ] && exit 1
+  exit 0
+fi
+plect-effect-record plect "$@"

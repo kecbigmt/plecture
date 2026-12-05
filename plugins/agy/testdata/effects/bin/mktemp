@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+# A name derived from the template keeps the recorded paths stable.
+plect-effect-record mktemp "$@"
+template=""
+for arg in "$@"; do
+  case "$arg" in -*) ;; *) template="$arg" ;; esac
+done
+name=$(basename "${template:-plect.XXXXXX}" | sed 's/\.*X*$//')
+path="$PLECT_EFFECT_STATE/$name"
+: > "$path"
+printf '%s\n' "$path"
