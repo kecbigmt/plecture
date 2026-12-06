@@ -1,0 +1,16 @@
+#!/usr/bin/env sh
+# Fails the setup's closing output-construction call (the one call whose
+# filter names `state_dir:`) when a scenario declares fail_output, and passes
+# every other call through to the real jq.
+if [ -n "${PLECT_EFFECT_FAIL_OUTPUT-}" ]; then
+  case "$*" in
+    *state_dir:*)
+      plect-effect-record jq "$@"
+      echo "jq: simulated output failure" >&2
+      exit 1
+      ;;
+  esac
+fi
+PATH=$(printf '%s' "$PATH" | sed 's|^'"$PLECT_EFFECT_BIN"':||')
+export PATH
+exec jq "$@"

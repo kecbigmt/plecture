@@ -1,0 +1,220 @@
+[headless_runtime]
+kind  = "effect"
+scope = "run"
+
+# Each turn is its own `agy -p` for one batch taken from the session inbox.
+# The README's Parameters table documents each input.
+[headless_runtime.setup]
+type   = "shell"
+script = '''
+# Terminates $1 only once reconfirmed as the pane's own child, and reconfirms
+# before the KILL escalation: a pid read from worker.pid may be stale, and a
+# process that exited during the TERM grace period can have had its pid
+# reused.
+terminate_if_owned() {
+  case "$1" in ''|0|*[!0-9]*) return 0 ;; esac
+  [ "$(ps -o ppid= -p "$1" 2>/dev/null | tr -d '[:space:]')" = "$PANE_PID" ] || return 0
+  kill -TERM "$1" 2>/dev/null
+  for _ in 1 2 3 4 5; do
+    sleep 0.5
+    kill -0 "$1" 2>/dev/null || break
+  done
+  [ "$(ps -o ppid= -p "$1" 2>/dev/null | tr -d '[:space:]')" = "$PANE_PID" ] && kill -KILL "$1" 2>/dev/null
+  true
+}
+
+# A previous run's record would otherwise read as this run's activity.
+"$activity_bin" reset "$session_name"
+
+HAS_MESSAGE=false
+printf '%s' "$publish_events" | jq -e 'any(.[]?; . == "message")' >/dev/null 2>&1 && HAS_MESSAGE=true
+
+# A resumed session keeps the directory that holds its conversation id. A new
+# one gets its own, because a session destroyed and recreated under the same
+# name must not resume the old conversation or inherit its health.
+STATE_ROOT="${state_root-}"
+[ -n "$STATE_ROOT" ] || STATE_ROOT="${TMPDIR:-/tmp}/plect-agy-headless"
+STATE_DIR="${prev_state_dir-}"
+[ -n "$STATE_DIR" ] || STATE_DIR="$STATE_ROOT/$session_name/$(uuidgen | tr 'A-Z' 'a-z')"
+mkdir -p "$STATE_DIR"
+
+# A file, not the launch line: the envelope is free text, and the launch
+# line is keystrokes.
+printf '%s' "$message_envelope" > "$STATE_DIR/message_envelope" || exit 1
+
+EXPORTS="export PLECT_SESSION_NAME=$session_name; "
+# The worker runs outside plect's own resolution, so it cannot resolve a bin
+# reference itself.
+EXPORTS="${EXPORTS}export PLECT_AGENT_ACTIVITY_BIN='$activity_bin'; "
+
+# jq's @sh quotes each value, and the key test rejects anything that is not
+# an environment variable name: the two ways a data-shaped parameter could
+# become a command once typed into the pane.
+LAUNCH_ENV="${launch_env-}"
+if [ -n "$LAUNCH_ENV" ]; then
+  LAUNCH_EXPORTS=$(printf '%s' "$LAUNCH_ENV" | jq -er '
+    to_entries
+    | map(if (.key | test("^[A-Za-z_][A-Za-z0-9_]*$")) then .
+          else error("launch_env key \(.key) is not a valid environment variable name") end)
+    | map("export \(.key)=\(.value | tostring | @sh); ")
+    | add // ""') || exit 1
+  EXPORTS="${EXPORTS}${LAUNCH_EXPORTS}"
+fi
+
+PATH_PREPEND="${path_prepend-}"
+[ -n "$PATH_PREPEND" ] && EXPORTS="${EXPORTS}export PATH=$PATH_PREPEND:\$PATH; "
+
+# Exported after launch_env and unconditionally, so a launch_env key of the
+# same name cannot change the model this effect reports as its output.
+EXPORTS="${EXPORTS}export PLECT_AGY_MODEL='$model'; "
+EXPORTS="${EXPORTS}export PLECT_AGY_EFFORT='${effort-}'; "
+EXPORTS="${EXPORTS}export PLECT_AGY_PERMISSION_MODE='${permission_mode-}'; "
+EXPORTS="${EXPORTS}export PLECT_AGY_PUBLISH_MESSAGE=$HAS_MESSAGE; "
+
+# A failed turn's health.json would otherwise keep a restarted worker
+# unhealthy until its first turn.
+rm -f "$STATE_DIR/ready" "$STATE_DIR/worker.pid" "$STATE_DIR/health.json"
+PANE_PID=$(sh -c "$terminal_pid" terminal-pid 2>/dev/null)
+if [ -z "$PANE_PID" ]; then
+  echo "could not resolve the pane's own pid before launch" >&2
+  exit 1
+fi
+# Not exec'd, so killing the worker cannot take the pane down with it.
+sh -c "$send_text" terminal-send-text "${EXPORTS}$worker_bin '$STATE_DIR'"
+sh -c "$send_keys" terminal-send-keys Enter
+
+READY_TIMEOUT_SECONDS="${launch_timeout%s}"
+PID=""
+READY=0
+for _ in $(seq 1 $((READY_TIMEOUT_SECONDS * 2))); do
+  sleep 0.5
+  kill -0 "$PANE_PID" 2>/dev/null || continue
+  if [ -z "$PID" ] && [ -s "$STATE_DIR/worker.pid" ]; then
+    CANDIDATE=$(cat "$STATE_DIR/worker.pid")
+    case "$CANDIDATE" in ''|0|*[!0-9]*) CANDIDATE="" ;; esac
+    [ -n "$CANDIDATE" ] && [ "$(ps -o ppid= -p "$CANDIDATE" 2>/dev/null | tr -d '[:space:]')" = "$PANE_PID" ] && PID="$CANDIDATE"
+  fi
+  [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && [ -f "$STATE_DIR/ready" ] && READY=1 && break
+done
+if [ "$READY" -ne 1 ]; then
+  echo "agy-headless worker not ready within ${launch_timeout} under pane pid $PANE_PID" >&2
+  # A worker that never reported a usable pid is still the pane's one direct
+  # child.
+  [ -z "$PID" ] && PID=$(pgrep -P "$PANE_PID" 2>/dev/null | head -1)
+  terminate_if_owned "$PID"
+  exit 1
+fi
+
+OUTPUT=$(jq -nc \
+  --argjson pid "$PID" \
+  --arg state_dir "$STATE_DIR" \
+  --arg model "$model" \
+  '{pid:$pid, state_dir:$state_dir, model:$model}') || {
+    terminate_if_owned "$PID"
+    exit 1
+  }
+printf '%s\n' "$OUTPUT"
+'''
+
+[headless_runtime.setup.bind]
+session_name     = { from = "session.name" }
+model            = { from = "inputs.model" }
+effort           = { from = "inputs.effort", optional = true }
+permission_mode  = { from = "inputs.permission_mode", default = "skip-permissions" }
+launch_env       = { from = "inputs.launch_env", optional = true }
+state_root       = { from = "inputs.state_root", optional = true }
+path_prepend     = { from = "inputs.path_prepend", optional = true }
+launch_timeout   = { from = "inputs.launch_timeout", default = "120s" }
+publish_events   = { json = { from = "inputs.publish_events", default = ["message"] } }
+message_envelope = { from = "inputs.message_envelope", default = "[{type}] {body_or_summary}{url_suffix}" }
+prev_state_dir   = { from = "prev.state_dir", optional = true }
+activity_bin     = { bin = "agy-agent-activity" }
+worker_bin       = { bin = "agy-headless-worker" }
+send_text        = { terminal = "send_text" }
+send_keys        = { terminal = "send_keys" }
+terminal_pid     = { terminal = "pid" }
+
+# The worker forwards TERM to a running `agy -p`, so stopping the worker also
+# stops the turn it is spending on.
+[headless_runtime.cleanup]
+type   = "shell"
+script = '''
+# Reconfirmed before each signal: still the pane's child, still the pid the
+# worker recorded, and still the process core recorded at setup. Without a
+# pane there is no parent to confirm against, and a worker whose pane is
+# gone has gone with it.
+PANE_PID=$(sh -c "$terminal_pid" terminal-pid 2>/dev/null)
+is_worker() {
+  [ -n "$PANE_PID" ] || return 1
+  case "${pid-}" in ''|0|*[!0-9]*) return 1 ;; esac
+  [ "$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d '[:space:]')" = "$PANE_PID" ] || return 1
+  [ "$(cat "${state_dir-}/worker.pid" 2>/dev/null)" = "$pid" ] || return 1
+  plect process verify "$process_identity" >/dev/null 2>&1
+}
+if is_worker; then
+  kill -TERM "$pid" 2>/dev/null
+  for _ in 1 2 3 4 5; do
+    sleep 0.5
+    kill -0 "$pid" 2>/dev/null || break
+  done
+  is_worker && kill -KILL "$pid" 2>/dev/null
+fi
+"$activity_bin" reset "$session_name"
+true
+'''
+
+[headless_runtime.cleanup.bind]
+pid              = { from = "self.outputs.pid", optional = true }
+process_identity = { from = "self.process.identity", optional = true }
+state_dir        = { from = "self.outputs.state_dir", optional = true }
+session_name     = { from = "session.name" }
+activity_bin     = { bin = "agy-agent-activity" }
+terminal_pid     = { terminal = "pid" }
+
+# A live pid alone would hide a worker stuck on a permanently failing turn,
+# such as one on a host that is not signed in.
+[headless_runtime.health.alive]
+process = "self.outputs.pid"
+type    = "shell"
+script  = '''
+HEALTH="$state_dir/health.json"
+[ -f "$HEALTH" ] || exit 0
+jq -e ".last_exit_code == 0" "$HEALTH" >/dev/null
+'''
+
+[headless_runtime.health.alive.bind]
+state_dir = { from = "self.outputs.state_dir" }
+
+[headless_runtime.health.activity]
+type = "exec"
+bin  = "agy-agent-activity"
+args = ["probe", { from = "session.name" }, { from = "self.outputs.state_dir" }]
+
+[headless_runtime.inputs_schema]
+type                 = "object"
+additionalProperties = false
+required             = ["model"]
+
+# Every string input but message_envelope reaches the pane's shell as
+# keystrokes, so each is held to a charset that cannot carry a quote or a
+# newline. That is all model's pattern does: it takes any id agy lists,
+# whichever vendor serves it.
+[headless_runtime.inputs_schema.properties]
+model            = { type = "string", pattern = "^[A-Za-z0-9_.:-]+$" }
+effort           = { type = "string", enum = ["", "low", "medium", "high", "xhigh", "max"] }
+permission_mode  = { type = "string", enum = ["", "accept-edits", "auto", "plan", "skip-permissions"], default = "skip-permissions" }
+launch_env       = { type = "string", pattern = "^[^']*$" }
+state_root       = { type = "string", pattern = "^[A-Za-z0-9_./:-]*$" }
+path_prepend     = { type = "string", pattern = "^[A-Za-z0-9_./:-]*$" }
+launch_timeout   = { type = "string", pattern = "^[1-9][0-9]*s$", default = "120s" }
+publish_events   = { type = "array", items = { type = "string", enum = ["message"] }, default = ["message"] }
+message_envelope = { type = "string", default = "[{type}] {body_or_summary}{url_suffix}" }
+
+[headless_runtime.outputs_schema]
+type     = "object"
+required = ["pid", "state_dir", "model"]
+
+[headless_runtime.outputs_schema.properties]
+pid       = { type = "integer" }
+state_dir = { type = "string" }
+model     = { type = "string" }

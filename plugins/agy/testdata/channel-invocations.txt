@@ -1,0 +1,7 @@
+== headless_delivery / with-body
+type: inbox
+timeout: 0s
+
+== headless_delivery / summary-only
+type: inbox
+timeout: 0s

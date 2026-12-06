@@ -1,0 +1,83 @@
+# What the runtime effect is exercised with when its invocation record is
+# regenerated. bin/ answers the pane introspection each launch performs.
+
+[[headless_runtime]]
+name   = "launch-then-alive"
+inputs = { model = "gemini-4-neon", effort = "high", launch_env = '{"PLECT_TEAM_CONTEXT":"acme","PLECT_AGY_MODEL":"overridden"}', path_prepend = "/spy/guard" }
+hooks  = ["setup", "health.alive", "health.activity"]
+
+[[headless_runtime]]
+name   = "plan-mode-without-effort"
+inputs = { model = "claude-sonnet-5-5-low", permission_mode = "plan" }
+hooks  = ["setup"]
+
+
+# A restarted session keeps its state directory, and so its conversation, but
+# not the failing health a turn left there before the restart.
+[[headless_runtime]]
+name   = "restart-keeps-state-dir-and-drops-stale-health"
+inputs = { model = "gemini-4-neon" }
+prev   = { state_dir = "HOME/prev-state" }
+hooks  = ["setup", "health.alive"]
+
+[[headless_runtime.files]]
+path    = "prev-state/health.json"
+content = '{"last_exit_code":1,"last_event_type":"batch","last_ts":0}'
+
+[[headless_runtime.files]]
+path    = "prev-state/conversation_id"
+content = "earlier-conversation"
+
+[[headless_runtime.artifacts]]
+output = "state_dir"
+path   = "conversation_id"
+
+[[headless_runtime]]
+name                       = "launch-timeout-then-retry-succeeds"
+inputs                     = { model = "gemini-4-neon", launch_env = '{"PLECT_TEST_NEVER_READY":"1"}', launch_timeout = "1s" }
+retry_inputs               = { model = "gemini-4-neon" }
+expect_worker_process_dead = true
+hooks                      = ["setup"]
+
+[[headless_runtime]]
+name                       = "poisoned-pidfile-kills-real-worker"
+inputs                     = { model = "gemini-4-neon", launch_env = '{"PLECT_TEST_POISON_PID":"1"}', launch_timeout = "1s" }
+expect_worker_process_dead = true
+hooks                      = ["setup"]
+
+[[headless_runtime]]
+name                       = "no-pid-report-kills-real-worker"
+inputs                     = { model = "gemini-4-neon", launch_env = '{"PLECT_TEST_NO_PID_REPORT":"1"}', launch_timeout = "1s" }
+expect_worker_process_dead = true
+hooks                      = ["setup"]
+
+[[headless_runtime]]
+name                       = "launch-succeeds-then-output-fails-kills-worker"
+inputs                     = { model = "gemini-4-neon" }
+fail_output                = true
+expect_worker_process_dead = true
+hooks                      = ["setup"]
+
+[[headless_runtime]]
+name                       = "cleanup-kills-confirmed-worker"
+self                       = { pid = "WORKER_PID", state_dir = "HOME/headless", model = "gemini-4-neon" }
+process_identity           = "recorded"
+hooks                      = ["cleanup"]
+expect_worker_process_dead = true
+
+[[headless_runtime.files]]
+path    = "headless/worker.pid"
+content = "WORKER_PID"
+
+# Only the recorded identity tells a reused pid from the worker that exited:
+# worker.pid and the pane parentage both still match.
+[[headless_runtime]]
+name                        = "cleanup-spares-pid-reused-in-same-pane"
+self                        = { pid = "WORKER_PID", state_dir = "HOME/headless", model = "gemini-4-neon" }
+process_identity            = "reused"
+hooks                       = ["cleanup"]
+expect_worker_process_alive = true
+
+[[headless_runtime.files]]
+path    = "headless/worker.pid"
+content = "WORKER_PID"

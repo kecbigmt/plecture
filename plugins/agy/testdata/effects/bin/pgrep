@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# Answers with the stand-in worker, never the pane's own root.
+plect-effect-record pgrep "$@"
+printf '%s\n' "$PLECT_EFFECT_WORKER_PID"

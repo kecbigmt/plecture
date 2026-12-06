@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Turn-boundary activity for the headless Antigravity CLI runtime, and the
+# publisher of a turn's reply. The worker calls the write half itself at each
+# turn's start and end; the effect's `[health].activity` calls probe.
+#
+# Usage:
+#   agy-agent-activity working|waiting              # session from $PLECT_SESSION_NAME
+#   agy-agent-activity reply                        # publishes plect.message from stdin JSON
+#   agy-agent-activity probe <session> [state_dir]  # writes the activity envelope
+#   agy-agent-activity reset <session>              # drops the record
+
+set -u
+
+# A session name carries a slash (owner/repo-1), which cannot appear in a
+# path component.
+record_path() {
+  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/plect/agy-activity"
+  printf '%s/%s.json' "$dir" "$(printf '%s' "$1" | tr '/' '_')"
+}
+
+# A turn's stdout goes to its own log file, never the pane, so that file is
+# the only evidence between two boundaries: a new name is a new turn, and a
+# new size is a turn still streaming.
+latest_log_fingerprint() {
+  local state_dir="$1" latest size
+  [ -n "$state_dir" ] && [ -d "$state_dir/log" ] || return 0
+  latest="$(ls -t "$state_dir/log" 2>/dev/null | head -n 1)"
+  [ -n "$latest" ] || return 0
+  size="$(wc -c < "$state_dir/log/$latest" 2>/dev/null | tr -d ' ')"
+  printf '%s:%s' "$latest" "$size"
+}
+
+case "${1:-}" in
+  probe)
+    session="${2:-}"
+    [ -n "$session" ] || { echo "probe: session name required" >&2; exit 1; }
+    file="$(record_path "$session")"
+
+    boundary_fp=""
+    silence_expected="false"
+    observed_at=""
+    if [ -f "$file" ]; then
+      boundary_fp="$(jq -r '.fingerprint // empty' "$file" 2>/dev/null)" || boundary_fp=""
+      silence_expected="$(jq -r '(.silence_expected // false)' "$file" 2>/dev/null)" || silence_expected="false"
+      observed_at="$(jq -r '.observed_at // empty' "$file" 2>/dev/null)" || observed_at=""
+    fi
+    log_fp="$(latest_log_fingerprint "${3:-}")"
+
+    # No boundary crossed and no log yet is "no evidence", not a stall.
+    [ -n "$boundary_fp$log_fp" ] || exit 0
+    [ -n "$observed_at" ] || observed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    jq -nc \
+      --arg fp "boundary=${boundary_fp}|log=${log_fp}" \
+      --argjson silence "$silence_expected" \
+      --arg at "$observed_at" \
+      '{fingerprint: $fp, silence_expected: $silence, observed_at: $at}'
+    exit 0
+    ;;
+  reset)
+    [ -n "${2:-}" ] && rm -f "$(record_path "$2")"
+    exit 0
+    ;;
+  reply)
+    : "${PLECT_SESSION_NAME:?PLECT_SESSION_NAME required}"
+    payload="$(cat)"
+    # The sentinel byte keeps the message's own trailing newlines, which a
+    # bare command substitution would strip.
+    message="$(printf '%s' "$payload" | jq -j '(.last_assistant_message // "") + "\u0001"')" || exit 1
+    message="${message%$'\001'}"
+    [ -n "$message" ] || exit 0
+    turn_id="$(printf '%s' "$payload" | jq -r '.turn_id // empty')" || exit 1
+    # The id is the caller's batch id, so a batch published twice after a
+    # failed acknowledgement keeps one message id.
+    [ -n "$turn_id" ] || { echo "reply: turn_id required" >&2; exit 1; }
+    summary="$(printf '%s' "$message" | head -n 1)"
+    plect event publish "$PLECT_SESSION_NAME" --type plect.message \
+      --summary "${summary:0:120}" --body "$message" \
+      --meta "message_id=$PLECT_SESSION_NAME/$turn_id" --meta "message_id_origin=synthetic" \
+      --meta "role=assistant" --meta "source=agy" --meta "turn_id=$turn_id" >/dev/null
+    exit $?
+    ;;
+  working|waiting)
+    activity="$1"
+    ;;
+  *)
+    echo "usage: agy-agent-activity working|waiting|reply|probe|reset" >&2
+    exit 2
+    ;;
+esac
+
+[ -n "${PLECT_SESSION_NAME:-}" ] || exit 0
+
+# An idle session shows an empty status, not the literal word "waiting".
+text="$activity"
+[ "$activity" = "waiting" ] && text=""
+plect state set-message "$PLECT_SESSION_NAME" "$text" >/dev/null 2>&1 || true
+
+file="$(record_path "$PLECT_SESSION_NAME")"
+mkdir -p "$(dirname "$file")" 2>/dev/null
+# A counter, not a timestamp: two boundaries inside one second must still
+# give two fingerprints, or core starts a stall clock against a session that
+# just moved.
+seq="$(jq -r '.seq // 0' "$file" 2>/dev/null)" || seq=0
+case "$seq" in ''|*[!0-9]*) seq=0 ;; esac
+# Only a turn known to have ended makes quiet expected.
+silence_expected=false
+[ "$activity" = "waiting" ] && silence_expected=true
+# Renamed into place so a concurrent probe never reads a half-written record.
+tmp="$(mktemp "$(dirname "$file")/.activity.XXXXXX" 2>/dev/null)" || exit 0
+jq -nc \
+  --arg activity "$activity" \
+  --argjson silence_expected "$silence_expected" \
+  --argjson seq "$((seq + 1))" \
+  --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  '{seq: $seq, silence_expected: $silence_expected, fingerprint: "\($activity):\($seq)", observed_at: $at}' \
+  > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
+exit 0
