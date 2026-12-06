@@ -1243,3 +1243,85 @@ func TestRunSetup_DownstreamNodeReadsTheComposedContract(t *testing.T) {
 		t.Error("an inner output the joint never bound must not be reachable downstream")
 	}
 }
+
+func TestCompileWorkflow_TerminalConsumerDependsOnTheTerminalOwner(t *testing.T) {
+	pid := func() *lang.Action {
+		return &lang.Action{Type: lang.ActionShell, Script: "true", Bind: map[string]*lang.Value{"pid": {Form: lang.FormTerminal, Terminal: "pid"}}}
+	}
+	owner := config.TaskDefinition{ID: "pane", Scope: "run", Setup: shellStub("true"), Cleanup: pid(), Terminal: &config.TerminalConfig{PID: shellStub("echo 1")}}
+	for _, tc := range []struct {
+		name     string
+		consumer config.TaskDefinition
+	}{
+		{"setup binding", config.TaskDefinition{ID: "agent", Scope: "run", Setup: pid()}},
+		{"cleanup binding", config.TaskDefinition{ID: "agent", Scope: "run", Setup: shellStub("true"), Cleanup: pid()}},
+		{"alive probe", config.TaskDefinition{ID: "agent", Scope: "run", Setup: shellStub("true"), Health: &config.HealthConfig{Alive: pid()}}},
+		{"inner layer", config.TaskDefinition{ID: "agent", Scope: "run", Setup: shellStub("true"), Inner: "inner", InnerChain: []config.TaskDefinition{{ID: "inner", Scope: "run", Setup: pid()}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := CompileWorkflow(
+				config.WorkflowFile{ID: "test", Nodes: []config.WorkflowNode{
+					{ID: "agent", Uses: "agent"},
+					{ID: "pane", Uses: "pane"},
+				}},
+				map[string]config.TaskDefinition{"agent": tc.consumer, "pane": owner},
+			)
+			if err != nil {
+				t.Fatalf("CompileWorkflow: %v", err)
+			}
+			var order []string
+			deps := map[string][]string{}
+			for _, r := range plan.UpOrder() {
+				order = append(order, r.NodeID)
+				deps[r.NodeID] = r.DependsOn
+			}
+			if strings.Join(order, ",") != "pane,agent" {
+				t.Errorf("up order = %v, want the terminal owner first", order)
+			}
+			if strings.Join(deps["agent"], ",") != "pane" || len(deps["pane"]) != 0 {
+				t.Errorf("depends_on = %v, want only agent -> pane", deps)
+			}
+		})
+	}
+}
+
+func TestCompileWorkflow_NodeWithoutTerminalBindingGainsNoTerminalEdge(t *testing.T) {
+	plan := buildPlan(t,
+		[]taskStub{terminalStub("pane"), {id: "other", setup: "true"}},
+		[]nodeStub{{id: "pane"}, {id: "other"}},
+	)
+	for _, r := range plan.UpOrder() {
+		if len(r.DependsOn) != 0 {
+			t.Errorf("node %q depends on %v, want nothing", r.NodeID, r.DependsOn)
+		}
+	}
+}
+
+func TestCompileWorkflow_TerminalEdgeRejectedLikeAnyOtherEdge(t *testing.T) {
+	consumer := config.TaskDefinition{ID: "agent", Setup: &lang.Action{Type: lang.ActionShell, Script: "true", Bind: map[string]*lang.Value{"pid": {Form: lang.FormTerminal, Terminal: "pid"}}}}
+	for _, tc := range []struct {
+		name          string
+		consumerScope string
+		ownerInputs   map[string]*lang.Value
+		want          string
+	}{
+		{"cycle through the terminal owner", "run", map[string]*lang.Value{"x": fromValue("nodes.agent.outputs.x")}, "cycle"},
+		{"session consumer of a run terminal", "session", nil, "session-scoped nodes must not depend on run-scoped nodes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent := consumer
+			agent.Scope = tc.consumerScope
+			owner := config.TaskDefinition{ID: "pane", Scope: "run", Setup: shellStub("true"), Terminal: &config.TerminalConfig{PID: shellStub("echo 1")}}
+			_, err := CompileWorkflow(
+				config.WorkflowFile{ID: "test", Nodes: []config.WorkflowNode{
+					{ID: "pane", Uses: "pane", Inputs: tc.ownerInputs},
+					{ID: "agent", Uses: "agent"},
+				}},
+				map[string]config.TaskDefinition{"agent": agent, "pane": owner},
+			)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("CompileWorkflow error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
