@@ -29,12 +29,13 @@ terminate_if_owned() {
 HAS_MESSAGE=false
 printf '%s' "$publish_events" | jq -e 'any(.[]?; . == "message")' >/dev/null 2>&1 && HAS_MESSAGE=true
 
+# A resumed session keeps the directory that holds its conversation id. A new
+# one gets its own, because a session destroyed and recreated under the same
+# name must not resume the old conversation or inherit its health.
 STATE_ROOT="${state_root-}"
 [ -n "$STATE_ROOT" ] || STATE_ROOT="${TMPDIR:-/tmp}/plect-agy-headless"
-STATE_DIR="$STATE_ROOT/$session_name"
-# A resumed session keeps the directory that holds its conversation id.
-PREV_STATE_DIR="${prev_state_dir-}"
-[ -n "$PREV_STATE_DIR" ] && STATE_DIR="$PREV_STATE_DIR"
+STATE_DIR="${prev_state_dir-}"
+[ -n "$STATE_DIR" ] || STATE_DIR="$STATE_ROOT/$session_name/$(uuidgen | tr 'A-Z' 'a-z')"
 mkdir -p "$STATE_DIR"
 
 # A file, not the launch line: the envelope is free text, and the launch
@@ -70,7 +71,9 @@ EXPORTS="${EXPORTS}export PLECT_AGY_EFFORT='${effort-}'; "
 EXPORTS="${EXPORTS}export PLECT_AGY_PERMISSION_MODE='${permission_mode-}'; "
 EXPORTS="${EXPORTS}export PLECT_AGY_PUBLISH_MESSAGE=$HAS_MESSAGE; "
 
-rm -f "$STATE_DIR/ready" "$STATE_DIR/worker.pid"
+# A failed turn's health.json would otherwise keep a restarted worker
+# unhealthy until its first turn.
+rm -f "$STATE_DIR/ready" "$STATE_DIR/worker.pid" "$STATE_DIR/health.json"
 PANE_PID=$(sh -c "$terminal_pid" terminal-pid 2>/dev/null)
 if [ -z "$PANE_PID" ]; then
   echo "could not resolve the pane's own pid before launch" >&2

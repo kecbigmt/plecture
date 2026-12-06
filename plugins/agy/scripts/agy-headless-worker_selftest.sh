@@ -32,7 +32,8 @@ mkdir -p "$bin_dir"
 # $STUB_MODE_FILE is read on every invocation, because the worker is forked
 # before a test queues a turn. Modes: ok; fail (exit 1, no conversation);
 # cut (a conversation id, then exit 3 with no result); soft-error (exit 0
-# with an ERROR result).
+# with an ERROR result); stray (an empty top-level id, and JSON lines that
+# are not objects around the result).
 cat > "$bin_dir/agy" <<'EOF_AGY'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_ARGV"
@@ -48,22 +49,30 @@ for arg in "$@"; do
 done
 id="${conversation:-stub-conversation-1}"
 mode="$(cat "$STUB_MODE_FILE" 2>/dev/null || true)"
+export STUB_MODE="$mode"
 if [ "$mode" = fail ]; then
   echo '{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"stub failure"}}'
   exit 1
 fi
-jq -nc --arg id "$id" '{event: "init", conversation_id: $id, init: {model: "stub"}}'
+init_id="$id"
+[ "$mode" = stray ] && init_id=""
+jq -nc --arg id "$init_id" '{event: "init", conversation_id: $id, init: {model: "stub"}}'
 [ "$mode" = cut ] && exit 3
 if [ -f "$STUB_PAUSE_TURN" ]; then
+  [ -f "$STUB_IGNORE_TERM" ] && trap '' TERM
   printf '%s' "$$" > "$STUB_CHILD_PID"
   touch "$STUB_IN_TURN"
   while [ -f "$STUB_PAUSE_TURN" ]; do sleep 0.1; done
 fi
 echo 'not json: a stray line the worker must skip'
+[ "$mode" = stray ] && printf '%s\n' 42 '"note"' '[]'
 status=SUCCESS
 [ "$mode" = soft-error ] && status=ERROR
 jq -nc --arg id "$id" --arg status "$status" --rawfile response "$STUB_REPLY_FILE" \
-  '{event: "result", result: {conversation_id: $id, status: $status, response: $response}}'
+  '{event: "result", result: {conversation_id: $id, status: $status, response: $response}}
+   + (if env.STUB_MODE == "stray" then {conversation_id: ""} else {} end)'
+[ "$mode" = stray ] && printf '%s\n' true '"after"'
+exit 0
 EOF_AGY
 chmod +x "$bin_dir/agy"
 
@@ -128,6 +137,7 @@ export PLECT_FAIL_WORKING_ONCE="$tmp/fail-working-once"
 export PLECT_FAIL_PUBLISH="$tmp/fail-publish"
 export PLECT_FAIL_ACK="$tmp/fail-ack"
 export STUB_PAUSE_TURN="$tmp/pause-turn"
+export STUB_IGNORE_TERM="$tmp/ignore-term"
 export STUB_IN_TURN="$tmp/in-turn"
 export STUB_CHILD_PID="$tmp/child-pid"
 export STUB_PROMPT_FILE="$tmp/prompt"
@@ -148,7 +158,7 @@ scenario() {
   : > "$PLECT_CALLS"
   printf 'ok' > "$STUB_MODE_FILE"
   printf 'done' > "$STUB_REPLY_FILE"
-  rm -f "$PLECT_FAIL_WORKING" "$PLECT_FAIL_WORKING_ONCE" "$PLECT_FAIL_PUBLISH" "$PLECT_FAIL_ACK" "$STUB_PAUSE_TURN" "$STUB_IN_TURN"
+  rm -f "$PLECT_FAIL_WORKING" "$PLECT_FAIL_WORKING_ONCE" "$PLECT_FAIL_PUBLISH" "$PLECT_FAIL_ACK" "$STUB_PAUSE_TURN" "$STUB_IN_TURN" "$STUB_IGNORE_TERM"
   "$activity" reset "$PLECT_SESSION_NAME"
 }
 
@@ -185,6 +195,7 @@ finished() {
 invocations() { grep -c '^--output-format ' "$STUB_ARGV" || true; }
 calls() { grep -c -- "$1" "$PLECT_CALLS" || true; }
 deliveries() { jq '.deliveries' "$box/batch.json" 2>/dev/null || echo 0; }
+last_status() { grep '^state set-message ' "$PLECT_CALLS" | tail -n 1; }
 argv=()
 last_argv() { mapfile -d '' argv < "$STUB_ARGV_NUL"; }
 
@@ -322,6 +333,20 @@ must 'finished 1' "an interrupted batch was not delivered again"
 check "a restarted worker resumes the interrupted turn's conversation and acknowledges once" \
   'grep -q -- "--conversation stub-conversation-1" "$STUB_ARGV" && [ "$(cat "$box/acked")" = "batch-1" ]'
 
+scenario slow-term
+touch "$STUB_PAUSE_TURN" "$STUB_IGNORE_TERM"
+start_worker
+hand_over st1 user.emit "slow to stop"
+must '[ -e "$STUB_IN_TURN" ]' "the paused turn never started"
+child_pid="$(cat "$STUB_CHILD_PID")"
+kill -TERM "$worker_pid"
+must '[ -s "$state_dir/conversation_id" ]' "a worker waiting on an agy that ignores TERM did not record its conversation" 30
+kill -KILL "$worker_pid" 2>/dev/null || true
+wait "$worker_pid" 2>/dev/null || true
+worker_pid=""
+kill -KILL "$child_pid" 2>/dev/null || true
+check "the conversation survives a KILL that interrupts the wait for agy" '[ "$(cat "$state_dir/conversation_id" 2>/dev/null)" = "stub-conversation-1" ]'
+
 scenario idle
 start_worker
 must '[ -e "$state_dir/ready" ] && [ "$(calls "^inbox take")" -ge 1 ]' "the idle worker never took"
@@ -393,6 +418,21 @@ hand_over e1 user.emit "soft error turn"
 must '[ "$(deliveries)" -ge 2 ]' "a turn with an ERROR result was not delivered again"
 check "a zero exit with an ERROR result is a failed turn" '[ ! -e "$box/acked" ] && [ "$(calls "^event publish")" -eq 0 ]'
 
+scenario stray
+printf 'stray' > "$STUB_MODE_FILE"
+printf 'stray reply' > "$STUB_REPLY_FILE"
+start_worker
+hand_over sj1 user.emit "stray lines"
+must 'finished 1' "a turn with stray JSON lines was never acknowledged"
+check "JSON lines that are not objects neither fail a turn nor run it again" '[ "$(invocations)" -eq 1 ] && extract_publish | grep -q -- "--body stray reply"'
+check "an empty top-level conversation id falls back to the result's" '[ "$(cat "$state_dir/conversation_id")" = "stub-conversation-1" ]'
+
+scenario unrenderable
+printf '%s' '"not an event"' > "$box/pending/0000.json"
+start_worker
+must '[ -s "$box/parked" ]' "an unrenderable batch was never given up" 250
+check "an unrenderable batch runs no turn and never shows working" '[ "$(invocations)" -eq 0 ] && [ "$(calls "^state set-message selftest/worker-1 working")" -eq 0 ] && jq -e ".last_exit_code == 1" "$state_dir/health.json" >/dev/null'
+
 # --- reply publication -------------------------------------------------------------
 scenario publish
 touch "$PLECT_FAIL_PUBLISH"
@@ -403,6 +443,7 @@ check "a failed reply publication does not acknowledge the batch" '[ ! -e "$box/
 rm -f "$PLECT_FAIL_PUBLISH"
 must 'finished 1' "the reply publication was not retried"
 check "a publication retry does not run the agent again" '[ "$(invocations)" -eq 1 ]'
+check "a publication retry leaves the status cleared" '[ "$(last_status)" = "state set-message selftest/worker-1 " ]'
 
 scenario ack
 touch "$PLECT_FAIL_ACK"
@@ -412,6 +453,7 @@ must '[ "$(deliveries)" -ge 2 ]' "a batch with a failed acknowledgement was not 
 rm -f "$PLECT_FAIL_ACK"
 must 'finished 1' "the acknowledgement was not retried"
 check "an acknowledgement retry neither runs the agent nor publishes again" '[ "$(invocations)" -eq 1 ] && [ "$(calls "^event publish")" -eq 1 ]'
+check "an acknowledgement retry leaves the status cleared" '[ "$(last_status)" = "state set-message selftest/worker-1 " ]'
 
 scenario opt-out
 export PLECT_AGY_PUBLISH_MESSAGE=false

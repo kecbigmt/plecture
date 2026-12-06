@@ -60,7 +60,7 @@ Inputs of `headless_runtime`, set on the node that selects it:
 | `permission_mode` | `skip-permissions` (default) passes `--dangerously-skip-permissions`. `accept-edits`, `auto` and `plan` pass `--mode <value>`. Empty passes neither. |
 | `launch_env` | JSON object of environment variables exported on the launch line. Keys must be valid environment variable names; values are shell-quoted. It cannot override the inputs above. |
 | `path_prepend` | Directory prepended to the worker's `PATH`, for example a guard directory another effect produced. |
-| `state_root` | Directory the worker's per-session state lives under. Empty means a temporary directory, which a reboot may clear; the conversation id is lost with it. |
+| `state_root` | Directory the worker's state lives under, in `<state_root>/<session>/<id>`: each new session gets its own `<id>` directory, and a restart reuses it. Empty means a temporary directory, which a reboot may clear; the conversation id is lost with it. |
 | `launch_timeout` | How long setup waits for the worker to report ready, as `"<seconds>s"`. Default `120s`. |
 | `publish_events` | Core events to publish, without the `plect.` prefix. Only `"message"` exists. Default `["message"]`. |
 | `message_envelope` | Format of each event in a turn's prompt. Placeholders: `{type}`, `{body}`, `{summary}`, `{body_or_summary}`, `{url}`, `{url_suffix}`. Default `[{type}] {body_or_summary}{url_suffix}`. |
@@ -105,11 +105,11 @@ The worker repeats one pass:
 
 1. `plect inbox take` with a wait. Nothing pending means wait again.
 2. A batch delivered before waits two seconds per earlier delivery.
-3. Write the `working` status. A failed write is retried without taking
-   again.
-4. Render the batch into one prompt: an instruction to answer every entry
+3. Render the batch into one prompt: an instruction to answer every entry
    once, then each event numbered in log order and shaped by
    `message_envelope`.
+4. Write the `working` status. A failed write is retried without taking
+   again.
 5. Run `agy --output-format stream-json --model <model> [--effort <effort>]
    [permission flag] [--conversation <id>] -p=<prompt>`, with stdin closed
    and stdout written to `<state_dir>/log/<time>.jsonl`.
@@ -122,14 +122,23 @@ The worker repeats one pass:
    `source = agy`. An empty response publishes nothing.
 9. `plect inbox ack`, then `plect tick`.
 
-A pass that fails at step 5, 7, 8 or 9 ends without an acknowledgement, and
+A pass that fails at step 3, 5, 7, 8 or 9 ends without an acknowledgement, and
 the next take returns the same batch. A turn that already finished for a
 batch is not run again, and a reply already published is not published
 again.
 
 `plect down` stops the worker, and the worker stops a running turn. `plect
 up` starts a new worker on the same state directory, so the next turn
-resumes the same conversation.
+resumes the same conversation; setup drops the previous run's health, so a
+restarted session reads healthy until its first turn. A session destroyed
+and created again under the same name gets a new state directory and a new
+conversation.
+
+A batch whose turn finished on an earlier delivery skips steps 3 to 7. Its
+status never shows `working`.
+
+Diagnostics go to `<state_dir>/err/`: each turn's stderr, and the inbox and
+reply-publication errors.
 
 ## Failures
 

@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# A fixed id keeps the recorded state directory stable.
+plect-effect-record uuidgen "$@"
+printf '%s\n' "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"

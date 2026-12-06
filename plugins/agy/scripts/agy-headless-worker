@@ -22,9 +22,12 @@ mkdir -p "$state_dir/log" "$state_dir/err"
 # leave a turn running, and spending, after its worker is gone.
 child=""
 log_file=""
+# The conversation is recorded both before and after the wait: cleanup
+# escalates to KILL if agy is slow to stop, and the id is already in the log.
 terminate() {
     if [ -n "$child" ]; then
         kill -TERM "$child" 2>/dev/null
+        record_conversation
         wait "$child" 2>/dev/null
     fi
     record_conversation
@@ -90,10 +93,10 @@ render_batch() {
     ' "$state_dir/.batch.json"
 }
 
-# Reads the stream line by line and skips anything that is not JSON, so a
-# stray non-JSON line on stdout cannot hide the events around it.
+# Reads the stream line by line and skips anything that is not a JSON object,
+# so a stray line on stdout cannot hide the events around it.
 stream() {
-    jq -Rj "fromjson? | $1" "$2" 2>/dev/null
+    jq -Rj "fromjson? | objects | $1" "$2" 2>/dev/null
 }
 
 # A turn that timed out or was interrupted still created a conversation
@@ -102,7 +105,7 @@ stream() {
 record_conversation() {
     [ -n "$log_file" ] && [ ! -s "$state_dir/conversation_id" ] || return 0
     local reported
-    reported="$(stream '(.conversation_id // .result.conversation_id // empty) | select(. != "") | . + "\n"' "$log_file" | head -n 1)"
+    reported="$(stream '(.conversation_id, (.result | objects | .conversation_id)) | strings | select(. != "") | . + "\n"' "$log_file" | head -n 1)"
     [ -n "$reported" ] && printf '%s' "$reported" > "$state_dir/conversation_id"
     return 0
 }
@@ -114,7 +117,7 @@ publish_reply() {
     [ -s "$file" ] || return 0
     jq -n --rawfile text "$file" --arg turn_id "$batch_id" \
         '{last_assistant_message: $text, turn_id: $turn_id}' \
-        | "$activity_bin" reply >/dev/null 2>&1
+        | "$activity_bin" reply >/dev/null 2>> "$state_dir/err/reply.err"
 }
 
 while true; do
@@ -141,19 +144,24 @@ while true; do
     case "$deliveries" in ''|*[!0-9]*) deliveries=1 ;; esac
     [ "$deliveries" -gt 1 ] && sleep "$(((deliveries - 1) * 2))"
 
-    # Retried here rather than by taking again: a failed status write says
-    # nothing about the batch and must not use up one of its deliveries.
-    until plect state set-message "$PLECT_SESSION_NAME" "working" >/dev/null 2>&1; do
-        echo "working status write failed; holding the batch" >&2
-        write_health 1
-        sleep 1
-    done
     write_health 0
 
+    # A batch whose turn already finished on an earlier delivery only needs
+    # its reply published and its acknowledgement, so it never shows
+    # "working": nothing on that path would clear it.
     if [ ! -f "$completed_marker" ]; then
         rm -f "$reply_file"
-        text="$(render_batch; printf '\001')" || { write_health 1; continue; }
+        text="$(render_batch && printf '\001')" || { write_health 1; continue; }
         text="${text%$'\001'}"
+        # Retried here rather than by taking again: a failed status write
+        # says nothing about the batch and must not use up one of its
+        # deliveries.
+        until plect state set-message "$PLECT_SESSION_NAME" "working" >/dev/null 2>&1; do
+            echo "working status write failed; holding the batch" >&2
+            write_health 1
+            sleep 1
+        done
+        write_health 0
         conversation=()
         conversation_id="$(cat "$state_dir/conversation_id" 2>/dev/null || true)"
         [ -n "$conversation_id" ] && conversation=(--conversation "$conversation_id")
@@ -171,13 +179,13 @@ while true; do
         record_conversation
         # A zero exit without a SUCCESS result, such as a truncated stream,
         # is not a finished turn.
-        status="$(stream 'select(.event == "result") | .result.status // empty' "$log_file")"
+        status="$(stream 'select(.event == "result") | .result | objects | .status // empty' "$log_file")"
         if [ "$exit_code" -ne 0 ] || [ "$status" != "SUCCESS" ]; then
             [ "$exit_code" -ne 0 ] || exit_code=1
             write_health "$exit_code"
             continue
         fi
-        stream 'select(.event == "result") | .result.response // ""' "$log_file" > "$reply_file" || { write_health 1; sleep 2; continue; }
+        stream 'select(.event == "result") | .result | objects | .response // ""' "$log_file" > "$reply_file" || { write_health 1; sleep 2; continue; }
         touch "$completed_marker" || { write_health 1; sleep 2; continue; }
     fi
 

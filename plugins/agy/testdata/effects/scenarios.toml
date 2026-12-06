@@ -12,6 +12,26 @@ inputs = { model = "claude-sonnet-5-5-low", permission_mode = "plan" }
 hooks  = ["setup"]
 
 
+# A restarted session keeps its state directory, and so its conversation, but
+# not the failing health a turn left there before the restart.
+[[headless_runtime]]
+name   = "restart-keeps-state-dir-and-drops-stale-health"
+inputs = { model = "gemini-4-neon" }
+prev   = { state_dir = "HOME/prev-state" }
+hooks  = ["setup", "health.alive"]
+
+[[headless_runtime.files]]
+path    = "prev-state/health.json"
+content = '{"last_exit_code":1,"last_event_type":"batch","last_ts":0}'
+
+[[headless_runtime.files]]
+path    = "prev-state/conversation_id"
+content = "earlier-conversation"
+
+[[headless_runtime.artifacts]]
+output = "state_dir"
+path   = "conversation_id"
+
 [[headless_runtime]]
 name                       = "launch-timeout-then-retry-succeeds"
 inputs                     = { model = "gemini-4-neon", launch_env = '{"PLECT_TEST_NEVER_READY":"1"}', launch_timeout = "1s" }

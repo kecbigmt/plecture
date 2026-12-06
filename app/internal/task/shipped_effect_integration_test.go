@@ -539,10 +539,14 @@ func (h *effectHarness) runScenario(t *testing.T, b *strings.Builder, def config
 	session := h.sessionVars()
 	tasks := map[string]*contract.TaskState{}
 	if len(scenario.Prev) > 0 {
+		prevValues := make(map[string]string, len(scenario.Prev))
+		for k, v := range scenario.Prev {
+			prevValues[k] = h.expanded(v)
+		}
 		tasks[nodeID] = &contract.TaskState{
 			Scope:   resolved.Scope,
 			Status:  contract.TaskStatusCleaned,
-			Outputs: asAnyMap(scenario.Prev),
+			Outputs: asAnyMap(prevValues),
 		}
 	}
 

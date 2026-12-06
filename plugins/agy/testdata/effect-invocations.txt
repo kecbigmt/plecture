@@ -1,75 +1,95 @@
 == headless_runtime:launch-then-alive / setup
 call[0]: "agy-agent-activity" "reset" "acme/widget-1"
-call[1]: "terminal-pid"
-call[2]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_TEAM_CONTEXT='acme'; export PLECT_AGY_MODEL='overridden'; export PATH=/spy/guard:$PATH; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT='high'; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1'"
-call[3]: "terminal-send_keys" "Enter"
-call[4]: "ps" "-o" "ppid=" "-p" "<pid>"
-outputs: {"model":"gemini-4-neon","pid":<pid>,"state_dir":"<state>/plect-agy-headless/acme/widget-1"}
+call[1]: "uuidgen"
+call[2]: "terminal-pid"
+call[3]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_TEAM_CONTEXT='acme'; export PLECT_AGY_MODEL='overridden'; export PATH=/spy/guard:$PATH; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT='high'; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'"
+call[4]: "terminal-send_keys" "Enter"
+call[5]: "ps" "-o" "ppid=" "-p" "<pid>"
+outputs: {"model":"gemini-4-neon","pid":<pid>,"state_dir":"<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}
 
 == headless_runtime:launch-then-alive / health.alive
 alive
 
 == headless_runtime:launch-then-alive / health.activity
-call[0]: "agy-agent-activity" "probe" "acme/widget-1" "<state>/plect-agy-headless/acme/widget-1"
+call[0]: "agy-agent-activity" "probe" "acme/widget-1" "<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 activity: fingerprint="spy-turn-1" silence_expected=false
 
 == headless_runtime:plan-mode-without-effort / setup
 call[0]: "agy-agent-activity" "reset" "acme/widget-1"
+call[1]: "uuidgen"
+call[2]: "terminal-pid"
+call[3]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_AGY_MODEL='claude-sonnet-5-5-low'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='plan'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'"
+call[4]: "terminal-send_keys" "Enter"
+call[5]: "ps" "-o" "ppid=" "-p" "<pid>"
+outputs: {"model":"claude-sonnet-5-5-low","pid":<pid>,"state_dir":"<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}
+
+== headless_runtime:restart-keeps-state-dir-and-drops-stale-health / setup
+call[0]: "agy-agent-activity" "reset" "acme/widget-1"
 call[1]: "terminal-pid"
-call[2]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_AGY_MODEL='claude-sonnet-5-5-low'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='plan'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1'"
+call[2]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<home>/prev-state'"
 call[3]: "terminal-send_keys" "Enter"
 call[4]: "ps" "-o" "ppid=" "-p" "<pid>"
-outputs: {"model":"claude-sonnet-5-5-low","pid":<pid>,"state_dir":"<state>/plect-agy-headless/acme/widget-1"}
+outputs: {"model":"gemini-4-neon","pid":<pid>,"state_dir":"<home>/prev-state"}
+artifact state_dir/conversation_id:
+earlier-conversation
+
+== headless_runtime:restart-keeps-state-dir-and-drops-stale-health / health.alive
+alive
 
 == headless_runtime:launch-timeout-then-retry-succeeds / setup
 call[0]: "agy-agent-activity" "reset" "acme/widget-1"
-call[1]: "terminal-pid"
-call[2]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_TEST_NEVER_READY='1'; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1'"
-call[3]: "terminal-send_keys" "Enter"
-call[4]: "ps" "-o" "ppid=" "-p" "<pid>"
+call[1]: "uuidgen"
+call[2]: "terminal-pid"
+call[3]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_TEST_NEVER_READY='1'; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'"
+call[4]: "terminal-send_keys" "Enter"
 call[5]: "ps" "-o" "ppid=" "-p" "<pid>"
 call[6]: "ps" "-o" "ppid=" "-p" "<pid>"
+call[7]: "ps" "-o" "ppid=" "-p" "<pid>"
 declined: task "headless_runtime" setup: exit status 1
 
 == headless_runtime:launch-timeout-then-retry-succeeds / setup (retry)
 call[0]: "agy-agent-activity" "reset" "acme/widget-1"
-call[1]: "terminal-pid"
-call[2]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1'"
-call[3]: "terminal-send_keys" "Enter"
-call[4]: "ps" "-o" "ppid=" "-p" "<pid>"
-outputs: {"model":"gemini-4-neon","pid":<pid>,"state_dir":"<state>/plect-agy-headless/acme/widget-1"}
+call[1]: "uuidgen"
+call[2]: "terminal-pid"
+call[3]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'"
+call[4]: "terminal-send_keys" "Enter"
+call[5]: "ps" "-o" "ppid=" "-p" "<pid>"
+outputs: {"model":"gemini-4-neon","pid":<pid>,"state_dir":"<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}
 
 == headless_runtime:poisoned-pidfile-kills-real-worker / setup
 call[0]: "agy-agent-activity" "reset" "acme/widget-1"
-call[1]: "terminal-pid"
-call[2]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_TEST_POISON_PID='1'; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1'"
-call[3]: "terminal-send_keys" "Enter"
-call[4]: "ps" "-o" "ppid=" "-p" "<pid>"
+call[1]: "uuidgen"
+call[2]: "terminal-pid"
+call[3]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_TEST_POISON_PID='1'; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'"
+call[4]: "terminal-send_keys" "Enter"
 call[5]: "ps" "-o" "ppid=" "-p" "<pid>"
-call[6]: "pgrep" "-P" "<pid>"
-call[7]: "ps" "-o" "ppid=" "-p" "<pid>"
+call[6]: "ps" "-o" "ppid=" "-p" "<pid>"
+call[7]: "pgrep" "-P" "<pid>"
 call[8]: "ps" "-o" "ppid=" "-p" "<pid>"
+call[9]: "ps" "-o" "ppid=" "-p" "<pid>"
 declined: task "headless_runtime" setup: exit status 1
 
 == headless_runtime:no-pid-report-kills-real-worker / setup
 call[0]: "agy-agent-activity" "reset" "acme/widget-1"
-call[1]: "terminal-pid"
-call[2]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_TEST_NO_PID_REPORT='1'; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1'"
-call[3]: "terminal-send_keys" "Enter"
-call[4]: "pgrep" "-P" "<pid>"
-call[5]: "ps" "-o" "ppid=" "-p" "<pid>"
+call[1]: "uuidgen"
+call[2]: "terminal-pid"
+call[3]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_TEST_NO_PID_REPORT='1'; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'"
+call[4]: "terminal-send_keys" "Enter"
+call[5]: "pgrep" "-P" "<pid>"
 call[6]: "ps" "-o" "ppid=" "-p" "<pid>"
+call[7]: "ps" "-o" "ppid=" "-p" "<pid>"
 declined: task "headless_runtime" setup: exit status 1
 
 == headless_runtime:launch-succeeds-then-output-fails-kills-worker / setup
 call[0]: "agy-agent-activity" "reset" "acme/widget-1"
-call[1]: "terminal-pid"
-call[2]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1'"
-call[3]: "terminal-send_keys" "Enter"
-call[4]: "ps" "-o" "ppid=" "-p" "<pid>"
-call[5]: "jq" "-nc" "--argjson" "pid" "<pid>" "--arg" "state_dir" "<state>/plect-agy-headless/acme/widget-1" "--arg" "model" "gemini-4-neon" "{pid:$pid, state_dir:$state_dir, model:$model}"
-call[6]: "ps" "-o" "ppid=" "-p" "<pid>"
+call[1]: "uuidgen"
+call[2]: "terminal-pid"
+call[3]: "terminal-send_text" "export PLECT_SESSION_NAME=acme/widget-1; export PLECT_AGENT_ACTIVITY_BIN='<plugin>/scripts/agy-agent-activity'; export PLECT_AGY_MODEL='gemini-4-neon'; export PLECT_AGY_EFFORT=''; export PLECT_AGY_PERMISSION_MODE='skip-permissions'; export PLECT_AGY_PUBLISH_MESSAGE=true; <plugin>/scripts/agy-headless-worker '<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'"
+call[4]: "terminal-send_keys" "Enter"
+call[5]: "ps" "-o" "ppid=" "-p" "<pid>"
+call[6]: "jq" "-nc" "--argjson" "pid" "<pid>" "--arg" "state_dir" "<state>/plect-agy-headless/acme/widget-1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" "--arg" "model" "gemini-4-neon" "{pid:$pid, state_dir:$state_dir, model:$model}"
 call[7]: "ps" "-o" "ppid=" "-p" "<pid>"
+call[8]: "ps" "-o" "ppid=" "-p" "<pid>"
 declined: task "headless_runtime" setup: exit status 1
 
 == headless_runtime:cleanup-kills-confirmed-worker / cleanup
