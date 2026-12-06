@@ -45,10 +45,13 @@ name, environment, or session lifetime.
 Nodes are ordinary effects. A projection from `nodes.<id>.outputs.*` creates a
 dependency edge; `blocks` states a reverse edge. A reference to
 `workflow.outputs.*` expands to the producing node references in that public
-output's binding, so a consumer depends on those producing nodes too. Public
+output's binding, so a consumer depends on those producing nodes too. A node
+whose setup, cleanup, or health probe consumes the `terminal` capability
+depends on the node that declares `[terminal]`, so the terminal is set up
+before its consumers, and releasing or replacing it releases them too. Public
 outputs are evaluable as soon as their source node outputs exist; evaluation
-adds no lifecycle node. The expanded edges participate in cycle detection
-and in the explicit graph used to derive preparation nodes, before
+adds no lifecycle node. The expanded and terminal edges participate in cycle
+detection and in the explicit graph used to derive preparation nodes, before
 default-workdir edges are added. A workflow has no provider node or special
 lifecycle.
 
@@ -657,7 +660,8 @@ neither turns the issue into the session's entry resource.
 - An omitted workflow is valid only with exactly one accepting workflow.
 - `workdir` is a projection from a node output declared by this workflow.
 - A `workdir` resolves to an absolute local filesystem directory path.
-- Node dependencies plus derived default-workdir edges have no cycle.
+- Node dependencies plus derived terminal and default-workdir edges have no
+  cycle.
 - A population uses its containing workflow's resource and its query contract.
 - An initial task is caller-selected and compatible with its concrete binding.
 - Workflow public outputs satisfy `outputs_schema` and bind only declared node

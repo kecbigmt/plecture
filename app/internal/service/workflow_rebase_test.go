@@ -12,6 +12,7 @@ import (
 	"github.com/kecbigmt/plecture/app/internal/domain"
 	"github.com/kecbigmt/plecture/app/internal/eventlog"
 	"github.com/kecbigmt/plecture/app/internal/lang"
+	"github.com/kecbigmt/plecture/app/internal/state"
 	"github.com/kecbigmt/plecture/contracts/event"
 	contract "github.com/kecbigmt/plecture/contracts/state"
 )
@@ -580,5 +581,82 @@ func TestClassifyWorkflowRebaseConsumerOfAChangedPublicOutput(t *testing.T) {
 				t.Fatalf("class = %s, recreate = %v (%v); want %s, %v", got.Class, got.RecreateNodes, got.Reasons, tc.class, tc.recreate)
 			}
 		})
+	}
+}
+
+// terminalRebaseFixture is a session up on a workflow whose runtime reaches
+// its pane only through a terminal binding, never through a node output.
+func terminalRebaseFixture(t *testing.T) (*config.Config, *state.Store, *domain.Session) {
+	t.Helper()
+	cfg := writeWorkflowFixture(t, "work", []taskFixture{
+		{id: "old_pane", scope: "run", setup: "echo '{}'", cleanup: "true", capture: "echo old"},
+		{id: "pane", scope: "run", setup: "echo '{}'", cleanup: "true", capture: "echo new"},
+		{id: "other", scope: "run", setup: "echo '{}'", cleanup: "true"},
+		{id: "runtime", scope: "run", setup: `printf '{"pane":"%s"}' "$(sh -c "{{terminal "capture"}}" capture)"`, cleanup: "true"},
+	}, []nodeFixture{{id: "old_pane"}, {id: "runtime"}})
+	store := testStore(t)
+	now := time.Now()
+	session := &domain.Session{Name: "one", Workflow: "work", Status: contract.SessionStatusDown, CreatedAt: now, UpdatedAt: now}
+	pinSessionRevision(t, cfg, session)
+	if err := store.Put(session); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Up(cfg, store, UpParams{Identifier: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	before := store.Get("one")
+	if got := before.Nodes["runtime"].Outputs["pane"]; got != "old" {
+		t.Fatalf("runtime set up in pane %v, want old", got)
+	}
+	return cfg, store, before
+}
+
+func rewriteWorkflowNodes(t *testing.T, cfg *config.Config, uses ...string) {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("[work]\nkind = \"workflow\"\nresource = \"issue\"\n")
+	for _, id := range uses {
+		b.WriteString("\n[[work.nodes]]\nuses = \"" + id + "\"\n")
+	}
+	if err := os.WriteFile(filepath.Join(cfg.BaseDir, "workflows", "work.toml"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorkflowRebaseReplacingTheTerminalNodeSetsItsConsumerUpAgain(t *testing.T) {
+	cfg, store, before := terminalRebaseFixture(t)
+	rewriteWorkflowNodes(t, cfg, "pane", "runtime")
+	preview, err := WorkflowRebase(cfg, store, RebaseParams{Identifier: "one", DryRun: true})
+	if err != nil || preview.Class != RebaseAutomatic || !reflect.DeepEqual(preview.RecreateNodes, []string{"pane", "runtime"}) {
+		t.Fatalf("preview = %+v, err = %v", preview, err)
+	}
+	if _, err := WorkflowRebase(cfg, store, RebaseParams{Identifier: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	after := store.Get("one")
+	runtime := after.Nodes["runtime"]
+	if runtime == nil || runtime.Status != contract.TaskStatusProduced || runtime.ExecutionID == before.Nodes["runtime"].ExecutionID {
+		t.Fatalf("runtime was kept across the pane replacement: %+v", runtime)
+	}
+	if got := runtime.Outputs["pane"]; got != "new" {
+		t.Fatalf("runtime set up in pane %v, want new", got)
+	}
+	if old := after.Nodes["old_pane"]; old != nil && old.Status != contract.TaskStatusCleaned {
+		t.Fatalf("replaced pane node = %+v, want cleaned", old)
+	}
+}
+
+func TestWorkflowRebaseUnrelatedNodeChangeKeepsTheTerminalConsumer(t *testing.T) {
+	cfg, store, before := terminalRebaseFixture(t)
+	rewriteWorkflowNodes(t, cfg, "old_pane", "runtime", "other")
+	result, err := WorkflowRebase(cfg, store, RebaseParams{Identifier: "one"})
+	if err != nil || result.Class != RebaseAutomatic || !reflect.DeepEqual(result.RecreateNodes, []string{"other"}) {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	after := store.Get("one")
+	for _, id := range []string{"old_pane", "runtime"} {
+		if after.Nodes[id].ExecutionID != before.Nodes[id].ExecutionID {
+			t.Errorf("node %q was recreated by an unrelated change", id)
+		}
 	}
 }

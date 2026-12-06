@@ -271,6 +271,7 @@ func resolveWorkflowNodes(wf config.WorkflowFile, defs map[string]config.TaskDef
 	if err := applyBlocks(out, wf.Nodes); err != nil {
 		return nil, err
 	}
+	applyTerminalEdges(out)
 	if err := applyWorkdir(wf, out); err != nil {
 		return nil, err
 	}
@@ -363,6 +364,41 @@ func applyBlocks(nodes []Resolved, wfNodes []config.WorkflowNode) error {
 		}
 	}
 	return nil
+}
+
+// applyTerminalEdges makes every node that resolves a terminal verb depend on
+// the node declaring [terminal]. Without the edge the consumer is invisible to
+// every walk over DependsOn, so replacing or recreating the terminal would
+// keep a consumer whose process is still bound to the old one.
+func applyTerminalEdges(nodes []Resolved) {
+	owner := ""
+	for _, n := range nodes {
+		if n.Terminal != nil {
+			owner = n.NodeID
+		}
+	}
+	if owner == "" {
+		return
+	}
+	for i := range nodes {
+		n := &nodes[i]
+		if n.NodeID != owner && n.consumesTerminal() && !hasDep(n.DependsOn, owner) {
+			n.DependsOn = append(n.DependsOn, owner)
+		}
+	}
+}
+
+func (r Resolved) consumesTerminal() bool {
+	actions := []*lang.Action{r.Setup, r.Cleanup, r.Health.AliveProbe(), r.Health.ActivityProbe()}
+	for _, layer := range r.Layers {
+		actions = append(actions, layer.Setup, layer.Cleanup, layer.Health.AliveProbe(), layer.Health.ActivityProbe())
+	}
+	for _, action := range actions {
+		if action.ConsumesTerminal() {
+			return true
+		}
+	}
+	return false
 }
 
 func hasDep(deps []string, id string) bool {

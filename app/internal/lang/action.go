@@ -279,6 +279,22 @@ func (a *Action) values() []*Value {
 	return out
 }
 
+// ConsumesTerminal reports whether any value this action carries resolves a
+// terminal verb, which ties the action to whichever node owns the terminal.
+func (a *Action) ConsumesTerminal() bool {
+	if a == nil {
+		return false
+	}
+	for _, value := range a.values() {
+		for _, leaf := range ValueLeaves(value) {
+			if leaf.Form == FormTerminal {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Source renders an action back to a short human-readable form, for a report
 // that shows what ran rather than running it. A shell action's source is its
 // script's first line, since a report line has room for no more.

@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-labelledby="title desc">
+  <title id="title">Change: a terminal consumer depends on the terminal's node</title>
+  <desc id="desc">Workflow compilation, changed, asks each node's actions whether they consume a terminal verb, through the changed lang Action. For each consuming node it adds a DependsOn edge from the runtime node to the node that declares [terminal]. The runtime node still resolves terminal verbs through the pane node at run time, unchanged. The compiled DependsOn graph is read by the unchanged workflow rebase release and dependent selection, by setup and teardown ordering, and by liveness invalidation, which now all see the runtime as a dependent of the pane.</desc>
+  <defs>
+    <style>
+      svg {
+        --bg: #ffffff; --fg: #1f2328; --muted: #59636e;
+        --neutral: #8c959f; --neutral-bg: #f6f8fa;
+        --added: #1a7f37; --added-bg: #dafbe1;
+        --changed: #0969da; --changed-bg: #ddf4ff;
+      }
+      @media (prefers-color-scheme: dark) {
+        svg {
+          --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1;
+          --neutral: #656c76; --neutral-bg: #151b23;
+          --added: #3fb950; --added-bg: #0f2a1a;
+          --changed: #4493f8; --changed-bg: #0c2441;
+        }
+      }
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; fill: var(--fg); }
+      .bg { fill: var(--bg); }
+      .title { font-size: 18px; font-weight: 600; }
+      .name { font-weight: 600; }
+      .note { font-size: 12px; fill: var(--muted); }
+      .label { font-size: 12px; }
+      .tag { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; }
+      .neutral { fill: var(--neutral-bg); stroke: var(--neutral); stroke-width: 1.5; }
+      .added { fill: var(--added-bg); stroke: var(--added); stroke-width: 3; }
+      .changed { fill: var(--changed-bg); stroke: var(--changed); stroke-width: 2; }
+      .group { fill: none; stroke: var(--neutral); stroke-width: 1; stroke-dasharray: 3 3; }
+      .t-neutral { fill: var(--muted); }
+      .t-added { fill: var(--added); }
+      .t-changed { fill: var(--changed); }
+      .flow { fill: none; stroke: var(--fg); stroke-width: 1.5; marker-end: url(#arrow); }
+      .flow-added { fill: none; stroke: var(--added); stroke-width: 3; marker-end: url(#arrow-added); }
+      .head { fill: var(--fg); }
+      .head-added { fill: var(--added); }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+    <marker id="arrow-added" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse">
+      <path class="head-added" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="960" height="520"/>
+
+  <text class="title" x="24" y="38">Change: a terminal consumer depends on the terminal's node</text>
+  <text class="note" x="24" y="60">PR #883 · head structure with the diff marked on it</text>
+
+  <!-- Changed: lang.Action -->
+  <rect class="changed" x="32" y="96" width="220" height="70" rx="6"/>
+  <text class="tag t-changed" x="48" y="118">CHANGED</text>
+  <text class="name" x="48" y="137">lang.Action</text>
+  <text class="note" x="48" y="154">ConsumesTerminal()</text>
+
+  <!-- Changed: task.CompileWorkflow -->
+  <rect class="changed" x="360" y="96" width="250" height="70" rx="6"/>
+  <text class="tag t-changed" x="376" y="118">CHANGED</text>
+  <text class="name" x="376" y="137">task.CompileWorkflow</text>
+  <text class="note" x="376" y="154">applyTerminalEdges</text>
+
+  <line class="flow" x1="360" y1="131" x2="252" y2="131"/>
+  <text class="label" text-anchor="middle" x="306" y="122">setup / cleanup /</text>
+  <text class="label" text-anchor="middle" x="306" y="150">probe actions</text>
+
+  <!-- Compiled plan group -->
+  <rect class="group" x="300" y="210" width="620" height="140" rx="8"/>
+  <text class="note" x="316" y="230">compiled plan</text>
+
+  <line class="flow" x1="485" y1="166" x2="485" y2="210"/>
+  <text class="label" x="495" y="193">DependsOn</text>
+
+  <!-- Unchanged: runtime node -->
+  <rect class="neutral" x="330" y="250" width="220" height="70" rx="6"/>
+  <text class="tag t-neutral" x="346" y="272">UNCHANGED</text>
+  <text class="name" x="346" y="291">runtime node</text>
+  <text class="note" x="346" y="308">binds { terminal = "pid" }</text>
+
+  <!-- Unchanged: pane node -->
+  <rect class="neutral" x="680" y="250" width="220" height="70" rx="6"/>
+  <text class="tag t-neutral" x="696" y="272">UNCHANGED</text>
+  <text class="name" x="696" y="291">pane node</text>
+  <text class="note" x="696" y="308">declares [terminal]</text>
+
+  <!-- Added edge runtime -> pane -->
+  <line class="flow-added" x1="550" y1="272" x2="680" y2="272"/>
+  <text class="label t-added" text-anchor="middle" x="615" y="248"><tspan x="615" font-weight="600">ADDED</tspan><tspan x="615" dy="15">DependsOn edge</tspan></text>
+
+  <!-- Unchanged run-time verb resolution -->
+  <line class="flow" x1="550" y1="304" x2="680" y2="304"/>
+  <text class="label" text-anchor="middle" x="615" y="296">terminal verb</text>
+  <text class="label" text-anchor="middle" x="615" y="322">at run time</text>
+
+  <!-- Unchanged consumers of DependsOn -->
+  <rect class="neutral" x="32" y="390" width="270" height="70" rx="6"/>
+  <text class="tag t-neutral" x="48" y="412">UNCHANGED</text>
+  <text class="name" x="48" y="431">workflow rebase</text>
+  <text class="note" x="48" y="448">release set, dependent selection</text>
+
+  <rect class="neutral" x="345" y="390" width="270" height="70" rx="6"/>
+  <text class="tag t-neutral" x="361" y="412">UNCHANGED</text>
+  <text class="name" x="361" y="431">setup / teardown</text>
+  <text class="note" x="361" y="448">dependency order</text>
+
+  <rect class="neutral" x="658" y="390" width="270" height="70" rx="6"/>
+  <text class="tag t-neutral" x="674" y="412">UNCHANGED</text>
+  <text class="name" x="674" y="431">liveness invalidation</text>
+  <text class="note" x="674" y="448">transitive dependents</text>
+
+  <path class="flow" d="M300,300 H167 V390"/>
+  <text class="label" x="175" y="345">reads DependsOn</text>
+  <line class="flow" x1="440" y1="350" x2="440" y2="390"/>
+  <text class="label" x="450" y="375">reads DependsOn</text>
+  <line class="flow" x1="793" y1="350" x2="793" y2="390"/>
+  <text class="label" x="803" y="375">reads DependsOn</text>
+
+  <!-- Legend -->
+  <rect class="added" x="32" y="482" width="28" height="16" rx="3"/>
+  <text class="label" x="70" y="494">ADDED · thick solid</text>
+  <rect class="changed" x="264" y="482" width="28" height="16" rx="3"/>
+  <text class="label" x="302" y="494">CHANGED · solid</text>
+  <rect class="neutral" x="496" y="482" width="28" height="16" rx="3"/>
+  <text class="label" x="534" y="494">UNCHANGED · grey</text>
+  <text class="note" x="700" y="494">arrows labelled with what crosses them</text>
+</svg>
