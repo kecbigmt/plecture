@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/kecbigmt/plecture/app/internal/config"
@@ -59,6 +60,13 @@ func setupE2ERepo(t *testing.T) string {
 	// The head branch the fake `gh pr view` reports, so a session dispatched
 	// against a pull request has a ref to acquire.
 	run(mainDir, "git", "push", "origin", "main:feature-branch")
+	// The fake `gh api` reports this as the pull request's head commit, which
+	// acquisition checks the fetched branch against.
+	head, err := exec.Command("git", "-C", mainDir, "rev-parse", "main").Output()
+	if err != nil {
+		t.Fatalf("rev-parse main: %v", err)
+	}
+	t.Setenv("FAKE_PR_HEAD_SHA", strings.TrimSpace(string(head)))
 
 	return workdirsRoot
 }
@@ -93,7 +101,7 @@ case "$1 $2" in
     # subcommand and, unlike an issue, propagates a failure -- so the stub
     # answers with the branch setupE2ERepo pushed.
     case "$2" in
-      *"/pulls/"*) echo '{"head":{"ref":"feature-branch"},"state":"open","merged":false}' ;;
+      *"/pulls/"*) echo '{"head":{"ref":"feature-branch","sha":"'"$FAKE_PR_HEAD_SHA"'"},"state":"open","merged":false}' ;;
       *) echo '{}' ;;
     esac
     ;;

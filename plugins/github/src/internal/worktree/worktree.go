@@ -149,7 +149,9 @@ func Setup(ctx context.Context, opts SetupOptions) (map[string]any, error) {
 		stderr = os.Stderr
 	}
 	for _, warning := range info.Warnings {
-		fmt.Fprintln(stderr, "github-worktree: warning:", warning)
+		if _, err := fmt.Fprintln(stderr, "github-worktree: warning:", warning); err != nil {
+			return nil, fmt.Errorf("write warning: %w", err)
+		}
 	}
 	if info.WorktreePath == "" {
 		return nil, fmt.Errorf("acquired worktree path is empty")
