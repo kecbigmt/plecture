@@ -127,6 +127,27 @@ the commit the worktree records. A locked worktree is never released without
 `--force`. The submodules' repositories go with the worktree, so a submodule
 commit that is neither checked out nor pushed is lost.
 
+### A kept branch in the next session
+
+A pull request session started again on a branch an earlier session kept
+starts from the pull request head, unless that would drop a commit. Setup
+compares the kept branch with the head commit GitHub reports for the pull
+request:
+
+| Kept branch | Setup |
+|---|---|
+| Behind the head | Fast-forwards it to the head. |
+| At or ahead of the head | Uses it as is, unpushed commits included. |
+| Diverged from the head | Uses it as is and prints a warning naming both commits. With `reset_diverged_branch = true`, moves it to the head instead, and its own commits are no longer on the branch. |
+
+A branch diverges when the pull request is rewritten after the earlier session
+fetched it: a force-push, or a rebase onto the base branch after a parent pull
+request in a stack is squash-merged. A workflow that never commits to the pull
+request's branch, such as a review, can set `reset_diverged_branch = true` so it
+always starts from the head. The head is followed after the head branch is
+deleted too, through the pull request's `pull/<number>/head` ref. An issue
+session's branch has no pull request head, so it is used as is.
+
 ### Change the policy for one session
 
 The `delete_branch` output is mutable. To change one session's policy without
@@ -220,6 +241,7 @@ effect's parameters go in its workflow node's `inputs`:
 | `issue_branch_template` | Branch name an issue resource maps to. Placeholders: `{owner}`, `{repo}`, `{number}`. Default `issue/{number}`. A pull request's branch always comes from its head ref. |
 | `tagged_branch_suffix` | Suffix appended for a tagged session, separator included. Placeholder: `{tag}`. Default `+{tag}`. |
 | `delete_branch` | `true` to delete the session's local branch (safely, `git branch -d`) when the session is destroyed. Default `false`. Recorded as the mutable `delete_branch` output; see Cleanup. |
+| `reset_diverged_branch` | `true` to move a kept pull request branch that has diverged from the pull request head to the head when a session starts, instead of keeping it and warning. Default `false`. See "A kept branch in the next session". |
 
 ## Workflow example
 

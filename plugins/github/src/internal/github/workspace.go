@@ -14,11 +14,10 @@ func RepoSlug(ownerRepo string) string {
 	return path.Join("github.com", ownerRepo)
 }
 
-// PullRefspec is the refspec that fetches a pull request's head into a local
-// branch. It is the fallback when the pull request's remote branch has been
-// deleted, which happens once the pull request is merged.
-func PullRefspec(number int, localBranch string) string {
-	return fmt.Sprintf("pull/%d/head:%s", number, localBranch)
+// PullHeadRef is the remote ref that keeps carrying a pull request's head
+// after the head branch is deleted, as merging often does.
+func PullHeadRef(number int) string {
+	return fmt.Sprintf("pull/%d/head", number)
 }
 
 // DefaultIssueBranchTemplate and DefaultTaggedBranchSuffix are what the

@@ -28,6 +28,8 @@ args = [
   { from = "inputs.tagged_branch_suffix", default = "" },
   "--delete-branch",
   { from = "inputs.delete_branch", default = false },
+  "--reset-diverged-branch",
+  { from = "inputs.reset_diverged_branch", default = false },
   "--watcher-bin",
   { bin = "github-watcher" },
   "--app-token-bin",
@@ -83,6 +85,7 @@ workspace_layout_root = { type = "string", pattern = "^[A-Za-z0-9_./~:-]*$" }
 issue_branch_template = { type = "string", pattern = "^[A-Za-z0-9_./{}-]*$" }
 tagged_branch_suffix  = { type = "string", pattern = "^[A-Za-z0-9_./+{}-]*$" }
 delete_branch         = { type = "boolean" }
+reset_diverged_branch = { type = "boolean" }
 
 # `mutable` keys may be merged by `plect state set-output`.
 [worktree.outputs_schema]

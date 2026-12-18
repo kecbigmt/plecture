@@ -12,13 +12,14 @@ import (
 )
 
 type WorkspaceInfo struct {
-	SessionName    string `json:"session_name"`
-	WorktreePath   string `json:"worktree_path"`
-	Branch         string `json:"branch"`
-	RepoDir        string `json:"repo_dir"`
-	GitDir         string `json:"git_dir"`
-	ReusedSession  bool   `json:"reused_session"`
-	ReusedWorktree bool   `json:"reused_worktree"`
+	SessionName    string   `json:"session_name"`
+	WorktreePath   string   `json:"worktree_path"`
+	Branch         string   `json:"branch"`
+	RepoDir        string   `json:"repo_dir"`
+	GitDir         string   `json:"git_dir"`
+	ReusedSession  bool     `json:"reused_session"`
+	ReusedWorktree bool     `json:"reused_worktree"`
+	Warnings       []string `json:"warnings,omitempty"`
 }
 
 func (w *WorkspaceInfo) JSON() string {
@@ -175,15 +176,19 @@ func (m *Manager) FindGitDir(repoDir string, excludePaths ...string) (string, er
 // AddParams holds parameters for the workspace Add operation.
 type AddParams struct {
 	// Repo is the repository's path relative to the worktrees root.
-	Repo        string
-	Branch      string // target branch (may include suffix)
-	BaseBranch  string // original branch before suffix (empty = same as Branch)
-	SessionName string // session name (may include suffix)
-	// FallbackRefspec is fetched when fetching BaseBranch by name fails,
-	// which is how a caller acquires a branch whose remote head no longer
-	// exists. Empty means the base branch is fetched from the remote in the
-	// ordinary way and no fallback is attempted.
-	FallbackRefspec string
+	Repo                string
+	Branch              string    // target branch (may include suffix)
+	BaseBranch          string    // original branch before suffix (empty = same as Branch)
+	SessionName         string    // session name (may include suffix)
+	PullHead            *PullHead // nil for a branch with no pull request
+	ResetDivergedBranch bool
+}
+
+// PullHead is the commit a pull request's head points at, and the remote ref
+// that still carries it once the head branch itself is deleted.
+type PullHead struct {
+	Ref string
+	SHA string
 }
 
 // Add creates a worktree and returns workspace info. ctx bounds every git
@@ -221,40 +226,12 @@ func (m *Manager) Add(ctx context.Context, params AddParams) (*WorkspaceInfo, er
 	if _, err := os.Stat(wtPath); err == nil {
 		info.ReusedWorktree = true
 	} else {
-		if params.FallbackRefspec != "" {
-			// Try fetching the branch by name first; if the remote branch has
-			// been deleted, fall back to the refspec the caller supplied.
-			if err := m.runGit(ctx, gitDir, "fetch", "origin", baseBranch); err != nil {
-				if err2 := m.runGit(ctx, gitDir, "fetch", "origin", params.FallbackRefspec); err2 != nil {
-					return nil, fmt.Errorf("git fetch failed (branch: %v, fallback refspec: %w)", err, err2)
-				}
+		if params.PullHead != nil {
+			warnings, err := m.addPullWorktree(ctx, gitDir, wtPath, branch, baseBranch, params)
+			if err != nil {
+				return nil, err
 			}
-			if branch != baseBranch {
-				// Tag case. Reuse a tagged branch left by a prior session
-				// (destroy removes the worktree but a non-force destroy may keep
-				// the branch) so an orphan never blocks re-dispatch; otherwise
-				// create it from the fetched base.
-				if m.branchExists(ctx, gitDir, branch) {
-					if stderr, err := m.runGitCapture(ctx, gitDir, "worktree", "add", wtPath, branch); err != nil {
-						return nil, worktreeAddError(err, stderr)
-					}
-				} else {
-					startPoint := "origin/" + baseBranch
-					if !m.refExists(ctx, gitDir, startPoint) {
-						startPoint = baseBranch // use local ref from PR fetch
-					}
-					if stderr, err := m.runGitCapture(ctx, gitDir, "worktree", "add", "-b", branch, wtPath, startPoint); err != nil {
-						return nil, worktreeAddError(err, stderr)
-					}
-				}
-			} else {
-				// When branch == baseBranch, the fallback refspec fetched above
-				// created a local branch named baseBranch, so
-				// "git worktree add wtPath branch" works even without a remote ref.
-				if stderr, err := m.runGitCapture(ctx, gitDir, "worktree", "add", wtPath, branch); err != nil {
-					return nil, worktreeAddError(err, stderr)
-				}
-			}
+			info.Warnings = warnings
 		} else {
 			if err := m.runGit(ctx, gitDir, "fetch", "origin"); err != nil {
 				return nil, fmt.Errorf("git fetch failed: %w", err)
@@ -275,6 +252,72 @@ func (m *Manager) Add(ctx context.Context, params AddParams) (*WorkspaceInfo, er
 	}
 
 	return info, nil
+}
+
+// The head commit, not the fetched remote branch, decides where branch stands:
+// once the head branch is deleted only the pull ref carries the head, and a
+// remote-tracking ref an earlier fetch left behind names a stale commit.
+func (m *Manager) addPullWorktree(ctx context.Context, gitDir, wtPath, branch, baseBranch string, params AddParams) ([]string, error) {
+	head := params.PullHead
+	headBranchFetched := true
+	if err := m.runGit(ctx, gitDir, "fetch", "origin", baseBranch); err != nil {
+		headBranchFetched = false
+		if err2 := m.runGit(ctx, gitDir, "fetch", "origin", head.Ref); err2 != nil {
+			return nil, fmt.Errorf("git fetch failed (branch: %v, pull ref: %w)", err, err2)
+		}
+	}
+	if !m.refExists(ctx, gitDir, head.SHA+"^{commit}") {
+		return nil, fmt.Errorf("pull request head %s is not among the fetched commits; the pull request may have changed during setup, so retry", head.SHA)
+	}
+
+	if !m.branchExists(ctx, gitDir, branch) {
+		if stderr, err := m.runGitCapture(ctx, gitDir, "worktree", "add", "-b", branch, wtPath, head.SHA); err != nil {
+			return nil, worktreeAddError(err, stderr)
+		}
+		if headBranchFetched {
+			if err := m.runGit(ctx, wtPath, "branch", "--set-upstream-to=origin/"+baseBranch); err != nil {
+				return nil, fmt.Errorf("set upstream of %s: %w", branch, err)
+			}
+		}
+		return nil, nil
+	}
+
+	warning, err := m.followPullHead(ctx, gitDir, branch, head.SHA, params.ResetDivergedBranch)
+	if err != nil {
+		return nil, err
+	}
+	if stderr, err := m.runGitCapture(ctx, gitDir, "worktree", "add", wtPath, branch); err != nil {
+		return nil, worktreeAddError(err, stderr)
+	}
+	if warning == "" {
+		return nil, nil
+	}
+	return []string{warning}, nil
+}
+
+// A diverged branch stays put unless reset is set, because its own commits
+// may be work that was never pushed.
+func (m *Manager) followPullHead(ctx context.Context, gitDir, branch, head string, reset bool) (string, error) {
+	out, _, err := m.runnerOrDefault().Run(ctx, gitDir, false, "git", "rev-parse", "--verify", "refs/heads/"+branch)
+	if err != nil {
+		return "", fmt.Errorf("resolve branch %s: %w", branch, err)
+	}
+	local := strings.TrimSpace(string(out))
+	if local == head || m.isAncestor(ctx, gitDir, head, local) {
+		return "", nil
+	}
+	if !reset && !m.isAncestor(ctx, gitDir, local, head) {
+		return fmt.Sprintf("local branch %s is at %s, which has diverged from the pull request head %s; the worktree starts from the local branch (set reset_diverged_branch to start from the pull request head)", branch, local, head), nil
+	}
+	if err := m.runGit(ctx, gitDir, "branch", "--force", branch, head); err != nil {
+		return "", fmt.Errorf("move branch %s to the pull request head %s: %w", branch, head, err)
+	}
+	return "", nil
+}
+
+func (m *Manager) isAncestor(ctx context.Context, gitDir, ancestor, descendant string) bool {
+	_, _, err := m.runnerOrDefault().Run(ctx, gitDir, false, "git", "merge-base", "--is-ancestor", ancestor, descendant)
+	return err == nil
 }
 
 // Remove removes the worktree of repo/branch and optionally deletes the

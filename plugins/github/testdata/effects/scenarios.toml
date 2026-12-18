@@ -39,6 +39,11 @@ name   = "policy-set-at-creation"
 inputs = { dirs_root = "/spy/workspace_dirs", workspace_layout_root = "/spy/layout", issue_branch_template = "work/{number}", tagged_branch_suffix = "-{tag}", delete_branch = true }
 
 [[worktree]]
+name   = "diverged-branch-reset-opt-in"
+inputs = { reset_diverged_branch = true }
+hooks  = ["setup"]
+
+[[worktree]]
 name  = "policy-defaults-to-keep"
 hooks = ["setup", "cleanup"]
 
