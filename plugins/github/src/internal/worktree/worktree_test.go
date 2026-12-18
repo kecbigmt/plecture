@@ -139,8 +139,8 @@ func TestSetup_IssueAcquiresTaggedWorktree(t *testing.T) {
 	if add.Repo != "github.com/acme/widgets" || add.Branch != "issue/42+review" || add.BaseBranch != "issue/42" || add.SessionName != "acme/widgets-42+review" {
 		t.Errorf("add params = %+v", add)
 	}
-	if add.FallbackRefspec != "" {
-		t.Error("an issue acquisition must not pass a fallback refspec")
+	if add.PullHead != nil {
+		t.Errorf("an issue acquisition must not follow a pull request head, got %+v", add.PullHead)
 	}
 
 	want := map[string]any{
@@ -226,7 +226,7 @@ func TestSetup_IssueGHClientFailureIsTolerated(t *testing.T) {
 func TestSetup_PRAcquiresHeadBranchAndTitleState(t *testing.T) {
 	mgr := &fakeManager{addInfo: &workspace.WorkspaceInfo{WorktreePath: "/roots/wt/pr-44"}}
 	client := &fakeGHClient{responses: map[string]string{
-		"repos/acme/widgets/pulls/44": `{"head":{"ref":"feat/login"},"title":"Add login","state":"OPEN"}`,
+		"repos/acme/widgets/pulls/44": `{"head":{"ref":"feat/login","sha":"abc123"},"title":"Add login","state":"OPEN"}`,
 	}}
 	outputs, err := Setup(context.Background(), SetupOptions{
 		ResourceID:  "https://github.com/acme/widgets/pull/44",
@@ -244,14 +244,59 @@ func TestSetup_PRAcquiresHeadBranchAndTitleState(t *testing.T) {
 	if add.Branch != "feat/login" || add.BaseBranch != "feat/login" {
 		t.Errorf("add params = %+v, want branch derived from the PR's head ref", add)
 	}
-	if add.FallbackRefspec == "" {
-		t.Error("a pull request acquisition must pass a fallback refspec for the merged-PR case")
+	if want := (workspace.PullHead{Ref: "pull/44/head", SHA: "abc123"}); add.PullHead == nil || *add.PullHead != want {
+		t.Errorf("add.PullHead = %+v, want %+v", add.PullHead, want)
+	}
+	if add.ResetDivergedBranch {
+		t.Error("a diverged branch must not be reset unless the workflow opts in")
 	}
 	if outputs["branch"] != "feat/login" || outputs["title"] != "Add login" || outputs["pr_state"] != "open" {
 		t.Errorf("outputs = %v", outputs)
 	}
 	if _, ok := outputs["issue_state"]; ok {
 		t.Errorf("a PR resource must not emit issue_state, got %v", outputs["issue_state"])
+	}
+}
+
+func TestSetup_PRResetDivergedBranchOptIn(t *testing.T) {
+	mgr := &fakeManager{addInfo: &workspace.WorkspaceInfo{WorktreePath: "/roots/wt/pr-44"}}
+	_, err := Setup(context.Background(), SetupOptions{
+		ResourceID:          "https://github.com/acme/widgets/pull/44",
+		SessionName:         "acme/widgets-44",
+		ResetDivergedBranch: true,
+		Manager:             mgr,
+		GHClient: &fakeGHClient{responses: map[string]string{
+			"repos/acme/widgets/pulls/44": `{"head":{"ref":"feat/login","sha":"abc123"},"title":"Add login","state":"open"}`,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	if !mgr.adds[0].ResetDivergedBranch {
+		t.Error("the reset_diverged_branch opt-in must reach the acquisition")
+	}
+}
+
+func TestSetup_WritesAcquisitionWarningsToStderr(t *testing.T) {
+	mgr := &fakeManager{addInfo: &workspace.WorkspaceInfo{
+		WorktreePath: "/roots/wt/pr-44",
+		Warnings:     []string{"local branch feat/login has diverged"},
+	}}
+	var stderr strings.Builder
+	_, err := Setup(context.Background(), SetupOptions{
+		ResourceID:  "https://github.com/acme/widgets/pull/44",
+		SessionName: "acme/widgets-44",
+		Manager:     mgr,
+		Stderr:      &stderr,
+		GHClient: &fakeGHClient{responses: map[string]string{
+			"repos/acme/widgets/pulls/44": `{"head":{"ref":"feat/login","sha":"abc123"},"title":"Add login","state":"open"}`,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	if !strings.Contains(stderr.String(), "warning: local branch feat/login has diverged") {
+		t.Errorf("stderr = %q, want the acquisition warning", stderr.String())
 	}
 }
 
@@ -662,7 +707,7 @@ func TestSetup_IssueBranchTemplateDoesNotApplyToAPullRequest(t *testing.T) {
 		IssueBranchTemplate: "work/{number}",
 		Manager:             mgr,
 		GHClient: &fakeGHClient{responses: map[string]string{
-			"repos/acme/widgets/pulls/44": `{"head":{"ref":"feat/login"},"title":"Add login","state":"open"}`,
+			"repos/acme/widgets/pulls/44": `{"head":{"ref":"feat/login","sha":"abc123"},"title":"Add login","state":"open"}`,
 		}},
 	})
 	if err != nil {

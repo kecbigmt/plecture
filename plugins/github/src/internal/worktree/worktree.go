@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -61,6 +62,9 @@ type SetupOptions struct {
 	IssueBranchTemplate string
 	TaggedBranchSuffix  string
 	DeleteBranch        bool
+	// ResetDivergedBranch is the `reset_diverged_branch` input, for workflows
+	// that never commit to a pull request's branch.
+	ResetDivergedBranch bool
 	// AppID and PrivateKeyPath opt setup's raw git operations and its
 	// pull-request/issue metadata fetch into GitHub App installation-token
 	// auth, replacing GHClient outright rather than supplementing it.
@@ -82,6 +86,8 @@ type SetupOptions struct {
 	// auth is opted in above: that path replaces this client rather than
 	// being layered on top of it.
 	GHClient github.GHClient
+	// Stderr receives acquisition warnings; nil means os.Stderr.
+	Stderr io.Writer
 }
 
 // Setup acquires the worktree for a GitHub resource and returns the outputs
@@ -101,12 +107,14 @@ func Setup(ctx context.Context, opts SetupOptions) (map[string]any, error) {
 	client := selectGHClient(appClient, opts.GHClient)
 
 	var baseBranch, title, state string
+	var pullHead *workspace.PullHead
 	if parsed.Type == github.URLTypePR {
 		meta, err := github.FetchPullMeta(ctx, client, parsed.OwnerRepo, parsed.Number)
 		if err != nil {
 			return nil, err
 		}
 		baseBranch, title, state = meta.HeadRef, meta.Title, meta.State
+		pullHead = &workspace.PullHead{Ref: github.PullHeadRef(parsed.Number), SHA: meta.HeadSHA}
 	} else {
 		baseBranch = github.ExpandIssueBranch(opts.IssueBranchTemplate, parsed.Owner, parsed.Repo, parsed.Number)
 		meta := github.FetchIssueMeta(ctx, client, parsed.OwnerRepo, parsed.Number)
@@ -125,17 +133,23 @@ func Setup(ctx context.Context, opts SetupOptions) (map[string]any, error) {
 		mgr = manager
 	}
 	params := workspace.AddParams{
-		Repo:        github.RepoSlug(parsed.OwnerRepo),
-		Branch:      branch,
-		BaseBranch:  baseBranch,
-		SessionName: opts.SessionName,
-	}
-	if parsed.Type == github.URLTypePR {
-		params.FallbackRefspec = github.PullRefspec(parsed.Number, baseBranch)
+		Repo:                github.RepoSlug(parsed.OwnerRepo),
+		Branch:              branch,
+		BaseBranch:          baseBranch,
+		SessionName:         opts.SessionName,
+		PullHead:            pullHead,
+		ResetDivergedBranch: opts.ResetDivergedBranch,
 	}
 	info, err := mgr.Add(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("acquire worktree: %w", err)
+	}
+	stderr := opts.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	for _, warning := range info.Warnings {
+		fmt.Fprintln(stderr, "github-worktree: warning:", warning)
 	}
 	if info.WorktreePath == "" {
 		return nil, fmt.Errorf("acquired worktree path is empty")

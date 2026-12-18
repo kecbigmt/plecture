@@ -20,13 +20,13 @@ func (f *fakeRunner) Run(ctx context.Context, dir string, mirror bool, name stri
 
 func TestFetchPullMeta_ParsesHeadTitleAndState(t *testing.T) {
 	client := ghapi.Direct()
-	client.Runner = &fakeRunner{stdout: []byte(`{"head":{"ref":"feat/login"},"title":"Add login","state":"OPEN"}`)}
+	client.Runner = &fakeRunner{stdout: []byte(`{"head":{"ref":"feat/login","sha":"0123abc"},"title":"Add login","state":"OPEN"}`)}
 
 	meta, err := FetchPullMeta(context.Background(), client, "acme/widgets", 44)
 	if err != nil {
 		t.Fatalf("FetchPullMeta: %v", err)
 	}
-	if meta.HeadRef != "feat/login" || meta.Title != "Add login" || meta.State != "open" {
+	if meta.HeadRef != "feat/login" || meta.HeadSHA != "0123abc" || meta.Title != "Add login" || meta.State != "open" {
 		t.Errorf("meta = %+v", meta)
 	}
 }
@@ -38,6 +38,17 @@ func TestFetchPullMeta_FetchFailurePropagates(t *testing.T) {
 	_, err := FetchPullMeta(context.Background(), client, "acme/widgets", 44)
 	if err == nil {
 		t.Fatal("expected a fetch failure to propagate for a pull request")
+	}
+}
+
+// A pull request head the worktree cannot follow is a setup failure, not an
+// empty start point.
+func TestFetchPullMeta_MissingHeadSHAIsAnError(t *testing.T) {
+	client := ghapi.Direct()
+	client.Runner = &fakeRunner{stdout: []byte(`{"head":{"ref":"feat/login"},"title":"Add login","state":"open"}`)}
+
+	if _, err := FetchPullMeta(context.Background(), client, "acme/widgets", 44); err == nil {
+		t.Fatal("expected a response without head.sha to fail")
 	}
 }
 
@@ -78,7 +89,7 @@ func TestFetchPullMeta_UsesRESTPath(t *testing.T) {
 	// Regression guard: production reads via `gh api` REST, never the `gh
 	// pr view` porcelain — porcelain reads consume GraphQL quota that
 	// write-side `gh` calls also share (see config/tasks/review.md).
-	runner := &recordingRunner{stdout: []byte(`{"head":{"ref":"main"},"title":"t","state":"open"}`)}
+	runner := &recordingRunner{stdout: []byte(`{"head":{"ref":"main","sha":"0123abc"},"title":"t","state":"open"}`)}
 	client := &ghapi.Client{Program: "gh", Args: []string{"api"}, Runner: runner}
 
 	if _, err := FetchPullMeta(context.Background(), client, "acme/widgets", 1); err != nil {

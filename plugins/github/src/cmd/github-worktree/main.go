@@ -49,6 +49,7 @@ func run(args []string) error {
 		issueBranchTemplate := fs.String("issue-branch-template", "", "branch name for an issue resource, with {owner}/{repo}/{number} placeholders (default: issue/{number})")
 		taggedBranchSuffix := fs.String("tagged-branch-suffix", "", "suffix appended to the branch for a tagged session, with a {tag} placeholder (default: +{tag})")
 		deleteBranch := fs.String("delete-branch", "false", "\"true\" to have cleanup delete the branch once the worktree is removed; recorded as the delete_branch output")
+		resetDivergedBranch := fs.String("reset-diverged-branch", "false", "\"true\" to move a kept pull request branch that has diverged from the pull request head to it, discarding the branch's own commits")
 		appTokenBin := fs.String("app-token-bin", "", "path to gh-app-token; used only when app auth inputs are set, as the git credential helper")
 		appID := fs.String("app-id", "", "GitHub App id for git and metadata-fetch authentication")
 		installationID := fs.String("installation-id", "", "GitHub App installation id for git and metadata-fetch authentication")
@@ -67,6 +68,10 @@ func run(args []string) error {
 		if err != nil {
 			return fmt.Errorf("--delete-branch: %q is not a boolean", *deleteBranch)
 		}
+		resetDivergedBranchSet, err := strconv.ParseBool(*resetDivergedBranch)
+		if err != nil {
+			return fmt.Errorf("--reset-diverged-branch: %q is not a boolean", *resetDivergedBranch)
+		}
 		outputs, err := worktree.Setup(ctx, worktree.SetupOptions{
 			ResourceID:          *resource,
 			SessionName:         *session,
@@ -76,6 +81,7 @@ func run(args []string) error {
 			IssueBranchTemplate: *issueBranchTemplate,
 			TaggedBranchSuffix:  *taggedBranchSuffix,
 			DeleteBranch:        deleteBranchSet,
+			ResetDivergedBranch: resetDivergedBranchSet,
 			AppTokenBin:         *appTokenBin,
 			AppID:               *appID,
 			InstallationID:      *installationID,

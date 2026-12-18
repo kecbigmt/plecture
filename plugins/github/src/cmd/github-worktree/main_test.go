@@ -72,3 +72,10 @@ func TestCleanup_DeletesTheMergedBranchOnlyWhenTheRecordedPolicySaysSo(t *testin
 		})
 	}
 }
+
+func TestSetup_RejectsANonBooleanResetDivergedBranch(t *testing.T) {
+	err := run([]string{"setup", "--resource", "https://github.com/acme/widgets/pull/44", "--session", "acme/widgets-44", "--reset-diverged-branch", "maybe"})
+	if err == nil || !strings.Contains(err.Error(), "--reset-diverged-branch") {
+		t.Fatalf("err = %v, want a --reset-diverged-branch parse error", err)
+	}
+}

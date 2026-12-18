@@ -17,6 +17,7 @@ type GHClient interface {
 // plus the resource facts a workflow's templates may want to display.
 type PullMeta struct {
 	HeadRef string
+	HeadSHA string
 	Title   string
 	State   string // lowercase, GitHub's own vocabulary (open/closed)
 }
@@ -34,6 +35,7 @@ func FetchPullMeta(ctx context.Context, client GHClient, ownerRepo string, numbe
 	var meta struct {
 		Head struct {
 			Ref string `json:"ref"`
+			SHA string `json:"sha"`
 		} `json:"head"`
 		Title string `json:"title"`
 		State string `json:"state"`
@@ -41,7 +43,10 @@ func FetchPullMeta(ctx context.Context, client GHClient, ownerRepo string, numbe
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		return nil, fmt.Errorf("parse pull request metadata: %w", err)
 	}
-	return &PullMeta{HeadRef: meta.Head.Ref, Title: meta.Title, State: strings.ToLower(meta.State)}, nil
+	if meta.Head.SHA == "" {
+		return nil, fmt.Errorf("pull request metadata has no head commit")
+	}
+	return &PullMeta{HeadRef: meta.Head.Ref, HeadSHA: meta.Head.SHA, Title: meta.Title, State: strings.ToLower(meta.State)}, nil
 }
 
 // IssueMeta is the issue metadata Setup surfaces as outputs.
